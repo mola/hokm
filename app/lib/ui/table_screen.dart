@@ -151,11 +151,16 @@ class _TableScreenState extends State<TableScreen> {
                                 left: 10,
                                 child: AnimatedSwitcher(
                                   duration: const Duration(milliseconds: 200),
-                                  child: AvatarBadge(
+                                  child: _TurnFace(
                                     key: ValueKey(view.turn),
-                                    token:
-                                        _game.seatInfo(view.turn)?.avatar ?? '',
-                                    size: 64,
+                                    info: _game.seatInfo(view.turn),
+                                    label: _game.isOnline
+                                        ? (view.turn == view.you
+                                            ? 'شما'
+                                            : ((view.turn + 2) % 4 == view.you
+                                                ? 'شریک'
+                                                : 'رقیب'))
+                                        : 'نوبت',
                                   ),
                                 ),
                               ),
@@ -936,6 +941,52 @@ class _MatchEndOverlay extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Whose turn it is: their portrait (or a bot glyph) with a short label.
+class _TurnFace extends StatelessWidget {
+  const _TurnFace({super.key, required this.info, required this.label});
+
+  final SeatInfo? info;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBot = info == null || info!.isBot;
+    final avatar = info?.avatar ?? '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isBot || avatar.isEmpty)
+          Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF1B0407),
+              border: Border.all(color: gold.withValues(alpha: 0.5)),
+            ),
+            child: Icon(
+              isBot ? Icons.smart_toy_rounded : Icons.person_rounded,
+              size: 26,
+              color: isBot ? Colors.white38 : Colors.white70,
+            ),
+          )
+        else
+          AvatarBadge(token: avatar, size: 56),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 9.5,
+            color: Color(0xFFD8B44A),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
     );
   }
 }

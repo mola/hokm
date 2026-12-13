@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -912,4 +913,64 @@ func TestVoiceClipIsStoredAndRelayed(t *testing.T) {
 		return
 	}
 	t.Fatal("the voice clip never reached the other player")
+}
+
+// Choosing a portrait while seated reaches the table without rejoining.
+func TestAvatarChangeReachesTheTable(t *testing.T) {
+	srv, hub := newOnlineServer(t)
+	hub.SetTimings(time.Hour, 15*time.Second, 5*time.Millisecond, 5*time.Millisecond, 5*time.Millisecond)
+	hub.AvatarOf = func(string) string { return "" }
+	hub.SaveAvatar = func(userID, avatar string) error { return nil }
+
+	host, guest, guestSeat, _ := startTwoHumanRoom(t, srv)
+	defer host.conn.Close(websocket.StatusNormalClosure, "")
+	defer guest.conn.Close(websocket.StatusNormalClosure, "")
+
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/auth/avatar",
+		strings.NewReader(`{"avatar":"f03"}`))
+	req.Header.Set("Content-Type", "application/json")
+	// The guest's seat belongs to this device id; its token comes from the
+	// handshake, exactly as the app gets one.
+	hs, err := http.Post(srv.URL+"/v1/realtime/handshake", "application/json",
+		strings.NewReader(`{"deviceId":"guest-rc-0001"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session struct {
+		AccessToken string `json:"accessToken"`
+	}
+	json.NewDecoder(hs.Body).Decode(&session)
+	hs.Body.Close()
+
+	req.Header.Set("Authorization", "Bearer "+session.AccessToken)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("avatar save status %d", res.StatusCode)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		f := host.read(300 * time.Millisecond)
+		if f == nil {
+			continue
+		}
+		seats, ok := f["seats"].([]any)
+		if !ok {
+			continue
+		}
+		for _, raw := range seats {
+			m, ok := raw.(map[string]any)
+			if !ok || int(m["seat"].(float64)) != guestSeat {
+				continue
+			}
+			if m["avatar"] == "f03" {
+				return
+			}
+		}
+	}
+	t.Fatal("the table never learned the new avatar")
 }

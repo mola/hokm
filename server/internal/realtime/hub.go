@@ -387,6 +387,32 @@ func (h *Hub) setAvatar(c *Client, token string) {
 	c.sendJSON(frame{T: "avatar", Avatar: token})
 }
 
+// ApplyAvatar updates every seat this account holds and tells those tables. The
+// profile page saves over HTTP, so without this a portrait chosen in the lobby
+// would not appear until the next join.
+func (h *Hub) ApplyAvatar(userID, avatar string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for _, t := range h.tables {
+		changed := false
+		for _, s := range t.seats {
+			if s != nil && s.userID == userID && s.avatar != avatar {
+				s.avatar = avatar
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if t.waiting {
+			t.broadcastLobby()
+		} else {
+			t.broadcast(nil)
+		}
+	}
+}
+
 // setMute lets the host silence a seat. A muted seat keeps playing; only the
 // chat and voice channels are closed to it.
 func (h *Hub) setMute(c *Client, seat int, muted bool) {

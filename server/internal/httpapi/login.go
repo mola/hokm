@@ -251,6 +251,10 @@ func (d Deps) setAvatarHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusInternalServerError, "internal", "ذخیره تصویر ممکن نشد")
 		return
 	}
+	// Any seat this account already holds shows the new face immediately.
+	if d.Hub != nil {
+		d.Hub.ApplyAvatar(claims.Sub, req.Avatar)
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"avatar": req.Avatar})
 }
 
