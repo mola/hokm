@@ -95,30 +95,33 @@ func (c *Config) ApplyFile(path string) error {
 		return fmt.Errorf("config: %s: %w", path, err)
 	}
 
-	set := func(dst *string, src *string) {
-		if src != nil && *src != "" {
-			*dst = *src
+	// The environment is applied first, so it wins: a value it already set is
+	// never replaced by the file.
+	set := func(dst *string, src *string, env string) {
+		if src == nil || *src == "" || envSet(env) {
+			return
 		}
+		*dst = *src
 	}
-	set(&c.Env, f.Env)
-	set(&c.HTTPAddr, f.HTTPAddr)
-	set(&c.LogLevel, f.LogLevel)
-	set(&c.DBDriver, f.DBDriver)
-	set(&c.DBDSN, f.DBDSN)
-	set(&c.WebDir, f.WebDir)
-	set(&c.VoiceDir, f.VoiceDir)
-	set(&c.Secret, f.Secret)
-	set(&c.GoogleClientID, f.GoogleClientID)
-	if f.AutoMigrate != nil {
+	set(&c.Env, f.Env, "HOKM_ENV")
+	set(&c.HTTPAddr, f.HTTPAddr, "HOKM_HTTP_ADDR")
+	set(&c.LogLevel, f.LogLevel, "HOKM_LOG_LEVEL")
+	set(&c.DBDriver, f.DBDriver, "HOKM_DB_DRIVER")
+	set(&c.DBDSN, f.DBDSN, "HOKM_DB_DSN")
+	set(&c.WebDir, f.WebDir, "HOKM_WEB_DIR")
+	set(&c.VoiceDir, f.VoiceDir, "HOKM_VOICE_DIR")
+	set(&c.Secret, f.Secret, "HOKM_SECRET")
+	set(&c.GoogleClientID, f.GoogleClientID, "HOKM_GOOGLE_CLIENT_ID")
+	if f.AutoMigrate != nil && !envSet("HOKM_AUTO_MIGRATE") {
 		c.AutoMigrate = *f.AutoMigrate
 	}
-	if f.RateLimit != nil {
+	if f.RateLimit != nil && !envSet("HOKM_RATE_LIMIT_PER_MIN") {
 		c.RateLimitPerMin = *f.RateLimit
 	}
-	if len(f.CORSOrigins) > 0 {
+	if len(f.CORSOrigins) > 0 && !envSet("HOKM_CORS_ORIGINS") {
 		c.AllowedOrigins = f.CORSOrigins
 	}
-	if f.Asanak != nil {
+	if f.Asanak != nil && !envSet("HOKM_ASANAK_USERNAME") {
 		if f.Asanak.Username != "" {
 			c.AsanakUsername = f.Asanak.Username
 		}
@@ -139,6 +142,11 @@ func (c *Config) ApplyFile(path string) error {
 		}
 	}
 	return nil
+}
+
+func envSet(name string) bool {
+	_, ok := os.LookupEnv(name)
+	return ok
 }
 
 // WriteDefault creates the file so the first run leaves something to edit.

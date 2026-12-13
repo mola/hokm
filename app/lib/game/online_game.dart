@@ -15,11 +15,21 @@ enum OnlinePhase { connecting, idle, queued, lobby, playing, ended, failed }
 
 /// One line of table chat. Not persisted: the server keeps no history.
 class ChatLine {
-  const ChatLine({required this.seat, required this.from, required this.text});
+  const ChatLine({
+    required this.seat,
+    required this.from,
+    required this.text,
+    this.voiceMs = 0,
+  });
 
   final int seat;
   final String from;
   final String text;
+
+  /// Non-zero means this line is a voice clip: `text` is then the clip id.
+  final int voiceMs;
+
+  bool get isVoice => voiceMs > 0;
 }
 
 /// One player's view of a live table.
@@ -102,6 +112,11 @@ class OnlineGame extends GameController {
       if (password != null) 'password': password,
       if (clearPassword) 'clearPassword': true,
     });
+  }
+
+  /// Announces a recorded clip; the audio itself went up over HTTP.
+  Future<void> sendVoice(String clipId, int ms) async {
+    _send({'t': 'voice', 'text': clipId, 'ms': ms});
   }
 
   /// Sends a table message. The server relays it to every seat at the table.
@@ -315,6 +330,14 @@ class OnlineGame extends GameController {
           seat: (map['seat'] as num?)?.toInt() ?? 0,
           from: map['from'] as String? ?? 'بازیکن',
           text: map['text'] as String? ?? '',
+        ));
+        if (_chat.length > 60) _chat.removeAt(0);
+      case 'voice':
+        _chat.add(ChatLine(
+          seat: (map['seat'] as num?)?.toInt() ?? 0,
+          from: map['from'] as String? ?? 'بازیکن',
+          text: map['text'] as String? ?? '',
+          voiceMs: (map['ms'] as num?)?.toInt() ?? 1,
         ));
         if (_chat.length > 60) _chat.removeAt(0);
       case 'pong':

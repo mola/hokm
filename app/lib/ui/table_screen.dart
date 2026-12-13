@@ -8,6 +8,7 @@ import '../game/card_theme.dart';
 import '../net/session.dart';
 import '../game/game_controller.dart';
 import '../game/online_game.dart';
+import '../net/voice.dart';
 import 'app_theme.dart';
 import 'widgets/hakem_lot_overlay.dart';
 import 'widgets/playing_card.dart';
@@ -66,6 +67,16 @@ class _TableScreenState extends State<TableScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The header runs out of room on a narrow phone, so the chat has a button
+      // that is always reachable: it floats over the table itself.
+      floatingActionButton: _game is OnlineGame
+          ? FloatingActionButton.small(
+              backgroundColor: const Color(0xFF3A0A11),
+              tooltip: 'گفتگو',
+              onPressed: () => _showChat(context, _game as OnlineGame),
+              child: const Icon(Icons.chat_bubble_outline_rounded, color: gold),
+            )
+          : null,
       body: Container(
         decoration: feltBackground,
         child: SafeArea(
@@ -837,11 +848,41 @@ class _ChatSheet extends StatefulWidget {
 
 class _ChatSheetState extends State<_ChatSheet> {
   final TextEditingController _input = TextEditingController();
+  final VoiceMessenger _voice = VoiceMessenger.instance;
+  bool _busy = false;
 
   @override
   void dispose() {
     _input.dispose();
     super.dispose();
+  }
+
+  /// Press to record, press again to send. Very short taps are discarded.
+  Future<void> _toggleVoice() async {
+    if (_voice.recording) {
+      setState(() => _busy = true);
+      final clip = await _voice.stopAndUpload();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (clip != null) await widget.game.sendVoice(clip.id, clip.ms);
+      return;
+    }
+    final started = await _voice.start();
+    if (!mounted) return;
+    if (!started) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('دسترسی به میکروفون داده نشد')),
+      );
+      return;
+    }
+    setState(() {});
+    // Redraw so the stop icon and timer show while recording.
+    Future.doWhile(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted || !_voice.recording) return false;
+      setState(() {});
+      return true;
+    });
   }
 
   void _send() {
@@ -915,13 +956,30 @@ class _ChatSheetState extends State<_ChatSheet> {
                                           color: Colors.white54,
                                         ),
                                       ),
-                                      Text(
-                                        line.text,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          color: Colors.white,
+                                      if (line.isVoice)
+                                        TextButton.icon(
+                                          onPressed: () => _voice.play(line.text),
+                                          icon: const Icon(
+                                            Icons.play_arrow_rounded,
+                                            size: 16,
+                                            color: gold,
+                                          ),
+                                          label: Text(
+                                            'پیام صوتی · ${(line.voiceMs / 1000).round()}″',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        Text(
+                                          line.text,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            color: Colors.white,
+                                          ),
                                         ),
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -944,6 +1002,19 @@ class _ChatSheetState extends State<_ChatSheet> {
                               isDense: true,
                             ),
                             onSubmitted: (_) => _send(),
+                            enabled: !_voice.recording,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: _busy ? null : _toggleVoice,
+                          tooltip: 'پیام صوتی',
+                          icon: Icon(
+                            _voice.recording
+                                ? Icons.stop_circle_rounded
+                                : Icons.mic_rounded,
+                            color: _voice.recording
+                                ? const Color(0xFFF28B82)
+                                : gold,
                           ),
                         ),
                         IconButton(
