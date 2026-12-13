@@ -51,7 +51,7 @@ const DefaultFile = `{
   "rateLimitPerMin": 600,
   "corsOrigins": [],
   "googleClientId": "",
-  "asanak": { "username": "", "password": "", "source": "" },
+  "asanak": { "username": "ENTER_YOUR_USERNAME", "password": "ENTER_YOUR_PASSWORD", "source": "ENTER_YOUR_SOURCE" },
   "timings": { "turnSeconds": 25, "botFill": true, "reconnectGraceSeconds": 45 }
 }
 `

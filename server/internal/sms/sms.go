@@ -31,7 +31,7 @@ type Asanak struct {
 
 // NewAsanak returns a sender, or nil when credentials are missing.
 func NewAsanak(username, password, source string) *Asanak {
-	if username == "" || password == "" || source == "" {
+	if !Configured(username, password, source) {
 		return nil
 	}
 	return &Asanak{
@@ -43,6 +43,19 @@ func NewAsanak(username, password, source string) *Asanak {
 }
 
 func (a *Asanak) Configured() bool { return a != nil }
+
+// Configured reports whether the credentials are real. The default config ships
+// the word ENTER_YOUR_… as a placeholder, and that must never be mistaken for a
+// working account.
+func Configured(username, password, source string) bool {
+	for _, v := range []string{username, password, source} {
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" || strings.HasPrefix(trimmed, "ENTER_YOUR_") {
+			return false
+		}
+	}
+	return true
+}
 
 // SendCode sends the standard login message.
 func (a *Asanak) SendCode(phone, code string) error {

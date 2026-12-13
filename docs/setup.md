@@ -118,7 +118,7 @@ edit; `hokm-server -print-config` prints the same defaults to stdout.
   "voiceDir": "data/voice",
   "avatarDir": "data/avatars",
   "secret": "",
-  "asanak": { "username": "", "password": "", "source": "" },
+  "asanak": { "username": "ENTER_YOUR_USERNAME", "password": "ENTER_YOUR_PASSWORD", "source": "ENTER_YOUR_SOURCE" },
   "timings": { "turnSeconds": 25, "botFill": true, "reconnectGraceSeconds": 45 }
 }
 ```
@@ -127,7 +127,9 @@ edit; `hokm-server -print-config` prints the same defaults to stdout.
   interface, `127.0.0.1:8080` only this machine).
 - **Database**: `dbDriver` is `sqlite` or `postgres`, `dbDSN` the matching DSN.
   Relative paths resolve against the folder the launcher `cd`s into.
-- **SMS login**: the `asanak` block takes the panel's own account; the environment
+- **SMS login**: replace the three placeholders with the Asanak panel account —
+  while they still start with `ENTER_YOUR_` the server treats SMS as disabled and
+  `/v1/auth/providers` answers `sms: false`. The `asanak` block takes the panel's own account; the environment
   names work too, both `ASANAK_USERNAME` / `ASANAK_PASSWORD` / `ASANAK_SOURCE`
   and the `HOKM_`-prefixed spellings. With credentials the API returns
   `sms: true` from `/v1/auth/providers` and stops handing the code back for
