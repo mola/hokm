@@ -34,6 +34,11 @@ source "$ROOT/scripts/env.sh"
 step() { printf '\n==> %s\n' "$1"; }
 
 step "cleaning dist/"
+# Keep a config the operator edited: rebuilding must not lose the SMS account
+# or the port they chose.
+if [ -f "$DIST/hokm.json" ]; then
+  cp "$DIST/hokm.json" /tmp/hokm.json.keep
+fi
 rm -rf "$DIST"
 mkdir -p "$DIST/server" "$DIST/web" "$DIST/data"
 
@@ -63,6 +68,11 @@ step "building the web client"
 cp -a "$ROOT/app/build/web/." "$DIST/web/"
 # Defensive: an older build may have left one behind.
 rm -f "$DIST/web/flutter_service_worker.js"
+
+if [ -f /tmp/hokm.json.keep ]; then
+  cp /tmp/hokm.json.keep "$DIST/hokm.json"
+  rm -f /tmp/hokm.json.keep
+fi
 
 cat > "$DIST/run.sh" <<'LAUNCHER'
 #!/usr/bin/env bash

@@ -57,10 +57,14 @@ const DefaultFile = `{
 `
 
 // FindFile resolves the config path: an explicit flag wins, then HOKM_CONFIG,
-// then hokm.json beside the executable, then the working directory.
+// then hokm.json beside the executable, then the working directory. A path that
+// does not exist is not returned, so callers can decide to create it.
 func FindFile(explicit string) string {
 	if explicit != "" {
-		return explicit
+		if _, err := os.Stat(explicit); err == nil {
+			return explicit
+		}
+		return ""
 	}
 	if fromEnv := os.Getenv("HOKM_CONFIG"); fromEnv != "" {
 		return fromEnv
