@@ -141,11 +141,31 @@ fi
 step "done"
 du -sh "$DIST/server" "$DIST/web" 2>/dev/null | sed 's/^/    /'
 [ "$WITH_APK" = "1" ] && du -sh "$DIST/android" | sed 's/^/    /'
+
+# A server already running on the port keeps the OLD binary in memory: the web
+# files on disk change, the API behind them does not. That looks exactly like
+# "the new build is broken", so say which process to restart.
+PORT="$(printf '%s' "${HOKM_HTTP_ADDR:-0.0.0.0:8080}" | sed 's/.*://')"
+RUNNING="$(pgrep -af 'hokm-api' 2>/dev/null | grep -v "$DIST/run.sh" || true)"
+if [ -n "$RUNNING" ]; then
+  echo
+  echo "note: a server is already running — restart it to load this build:"
+  echo "$RUNNING" | sed 's/^/    /'
+  echo "    pkill -f hokm-api && $DIST/run.sh"
+fi
+if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+  exec 3>&-
+  echo
+  echo "note: port $PORT is busy; until it is restarted the browser talks to the"
+  echo "      old process, not to $DIST/server/hokm-api."
+fi
+
 cat <<RUN
 
 Run it:
     $DIST/run.sh
     # then open http://localhost:8080
+    # config: $DIST/hokm.json (port, database, SMS account, timings)
 
 Override the port or database with HOKM_HTTP_ADDR / HOKM_DB_DSN.
 RUN
