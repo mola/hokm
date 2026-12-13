@@ -974,3 +974,38 @@ func TestAvatarChangeReachesTheTable(t *testing.T) {
 	}
 	t.Fatal("the table never learned the new avatar")
 }
+
+// A seat whose own avatar is empty falls back to the account's portrait, so a
+// picture chosen before joining always shows.
+func TestSeatAvatarComesFromTheAccount(t *testing.T) {
+	srv, hub := newOnlineServer(t)
+	hub.SetTimings(time.Hour, 15*time.Second, 5*time.Millisecond, 5*time.Millisecond, 5*time.Millisecond)
+	hub.AvatarOf = func(string) string { return "g05" }
+
+	host := dial(t, srv.URL, "host-av-0001")
+	defer host.conn.Close(websocket.StatusNormalClosure, "")
+	host.send(map[string]any{"t": "create", "level": 2})
+	if host.waitFor("room", 5*time.Second) == nil {
+		t.Fatal("no room")
+	}
+	host.send(map[string]any{"t": "start", "force": true})
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		f := host.read(300 * time.Millisecond)
+		if f == nil || f["t"] != "state" {
+			continue
+		}
+		seats, ok := f["seats"].([]any)
+		if !ok {
+			continue
+		}
+		for _, raw := range seats {
+			m, ok := raw.(map[string]any)
+			if ok && m["avatar"] == "g05" {
+				return
+			}
+		}
+	}
+	t.Fatal("the seat never picked up the account avatar")
+}

@@ -128,6 +128,10 @@ type Table struct {
 	// turnDeadline is the moment the acting human is auto-played. Zero when a
 	// bot is thinking, since nobody needs a clock for that.
 	turnDeadline time.Time
+
+	// AvatarFn resolves an account's portrait. It is consulted whenever a seat
+	// has none of its own, so the table never shows a stale empty face.
+	AvatarFn func(userID string) string
 }
 
 func newTable(h *Hub, id string, turn, botDelay, roundDelay, trickDelay time.Duration, level int) *Table {
@@ -150,6 +154,7 @@ func newTable(h *Hub, id string, turn, botDelay, roundDelay, trickDelay time.Dur
 		roundDelay:   roundDelay,
 		trickDelay:   trickDelay,
 		graceDur:     h.ReconnectGrace,
+		AvatarFn:     h.AvatarOf,
 	}
 }
 
@@ -634,9 +639,16 @@ func (t *Table) seatInfo() []seatInfo {
 		if s == nil {
 			continue
 		}
+		avatar := s.avatar
+		if avatar == "" && s.userID != "" && t.AvatarFn != nil {
+			avatar = t.AvatarFn(s.userID)
+			if avatar != "" {
+				s.avatar = avatar
+			}
+		}
 		out = append(out, seatInfo{
 			Seat: i, Kind: s.kind, Conn: s.conn, Name: s.name,
-			Ready: s.ready, UserID: s.userID, Auto: s.auto, Avatar: s.avatar,
+			Ready: s.ready, UserID: s.userID, Auto: s.auto, Avatar: avatar,
 			Muted: s.muted,
 		})
 	}
