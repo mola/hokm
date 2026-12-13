@@ -1,0 +1,21 @@
+*.db
+*.db-*
+*.db-shm
+*.db-wal
+/bin/
+/api
+.DS_Store
+*.log
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+app/android/.gradle/
+app/android/local.properties
+.idea/
+*.iml
+dist/
+# Built engine binding (gomobile output)
+app/android/app/libs/*.aar
+# Uploaded voice clips and local data
+data/

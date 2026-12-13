@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hokm_app/engine/table_view.dart';
+import 'package:hokm_app/game/game_controller.dart';
+import 'package:hokm_app/ui/table_screen.dart';
+import 'package:hokm_app/ui/widgets/playing_card.dart';
+
+/// A controller that hands the table a fixed view, so the widgets can be
+/// checked without a real match.
+class _Stub extends GameController {
+  _Stub(this._view);
+
+  final TableView _view;
+
+  @override
+  TableView? get view => _view;
+  @override
+  String? get error => null;
+  @override
+  bool get isOnline => false;
+  @override
+  bool get busy => false;
+  @override
+  SeatInfo? seatInfo(int seat) =>
+      SeatInfo(seat: seat, kind: seat == _view.you ? 'human' : 'bot', conn: 'online');
+
+  @override
+  Future<void> playCard(String card) async {}
+  @override
+  Future<void> chooseTrump(String suit) async {}
+  @override
+  Future<void> nextRound() async {}
+  @override
+  Future<void> newMatch() async {}
+}
+
+TableView _view({
+  required List<Map<String, dynamic>> trick,
+  Map<String, dynamic>? lastTrick,
+  String phase = 'play',
+  bool over = false,
+}) {
+  return TableView.fromJson({
+    'game': 'hokm',
+    'phase': phase,
+    'round': 1,
+    'hakem': 0,
+    'trump': 'S',
+    'turn': 0,
+    'you': 0,
+    'hand': ['H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8', 'H9', 'HT', 'HJ', 'HQ', 'HK', 'HA'],
+    'counts': [13, 12, 12, 12],
+    'trick': trick,
+    'leader': 0,
+    'teamTricks': [1, 0],
+    'scores': [0, 0],
+    'legal': ['H2'],
+    'lastTrick': lastTrick,
+    'winnerTeam': -1,
+    'over': over,
+    'deckHash': 'ab' * 32,
+    'turnSeconds': 25,
+    'restCount': 0,
+    'rounds': const [],
+  });
+}
+
+bool _renders(WidgetTester tester, String code) {
+  return tester.any(
+    find.byWidgetPredicate((w) => w is PlayingCard && w.code == code),
+  );
+}
+
+void main() {
+  _botTakeoverMain();
+
+  testWidgets('the completed trick stays on the table', (tester) async {
+    // The engine clears the live trick as soon as it resolves. The view still
+    // carries it as lastTrick, and the fourth card must be visible.
+    final view = _view(
+      trick: const [],
+      lastTrick: {
+        'leader': 1,
+        'plays': [
+          {'seat': 1, 'card': 'C9'},
+          {'seat': 2, 'card': 'C7'},
+          {'seat': 3, 'card': 'C5'},
+          {'seat': 0, 'card': 'S2'},
+        ],
+        'winner': 0,
+        'team': 0,
+      },
+    );
+
+    await tester.pumpWidget(MaterialApp(home: TableScreen(controller: _Stub(view))));
+    await tester.pump();
+
+    for (final code in ['C9', 'C7', 'C5', 'S2']) {
+      expect(_renders(tester, code), isTrue, reason: '$code must be on the table');
+    }
+  });
+
+  testWidgets('a trick under way shows the cards already played', (tester) async {
+    final view = _view(
+      trick: [
+        {'seat': 1, 'card': 'DK'},
+      ],
+    );
+
+    await tester.pumpWidget(MaterialApp(home: TableScreen(controller: _Stub(view))));
+    await tester.pump();
+
+    expect(_renders(tester, 'DK'), isTrue);
+    // Seats that have not played still show their hand size.
+    expect(find.text('12'), findsWidgets);
+  });
+}
+
+void _botTakeoverMain() {
+  testWidgets('a seat a bot took over is not shown as its human', (tester) async {
+    final view = TableView.fromJson({
+      'game': 'hokm',
+      'phase': 'play',
+      'round': 1,
+      'hakem': 0,
+      'trump': 'S',
+      'turn': 0,
+      'you': 0,
+      'hand': ['H2'],
+      'counts': [1, 12, 13, 13],
+      'trick': const [],
+      'leader': 0,
+      'teamTricks': [0, 0],
+      'scores': [0, 0],
+      'legal': ['H2'],
+      'winnerTeam': -1,
+      'over': false,
+      'deckHash': 'ab' * 32,
+      'turnSeconds': 25,
+      'restCount': 0,
+      'rounds': const [],
+    });
+
+    final stub = _TakeoverStub(view);
+    await tester.pumpWidget(MaterialApp(home: TableScreen(controller: stub)));
+    await tester.pump();
+
+    // The partner seat belongs to a human who dropped; a bot is playing it.
+    expect(find.text('علی (ربات)'), findsOneWidget);
+  });
+}
+
+class _TakeoverStub extends _Stub {
+  _TakeoverStub(super.view);
+
+  @override
+  SeatInfo? seatInfo(int seat) {
+    if (seat == (view!.you + 2) % 4) {
+      return const SeatInfo(
+        seat: 2,
+        kind: 'human',
+        conn: 'bot_takeover',
+        name: 'علی',
+      );
+    }
+    return super.seatInfo(seat);
+  }
+}

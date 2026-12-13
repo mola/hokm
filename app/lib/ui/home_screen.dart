@@ -1,0 +1,339 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../game/card_theme.dart';
+import '../game/offline_game.dart';
+import '../net/api.dart';
+import 'app_theme.dart';
+import 'friends_screen.dart';
+import 'online_screen.dart';
+import 'shop_screen.dart';
+import 'table_screen.dart';
+import 'tournaments_screen.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Container(
+        decoration: feltBackground,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 28),
+                const Text(
+                  'حکم',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 46,
+                    fontWeight: FontWeight.w700,
+                    color: gold,
+                    height: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'بازی پاسور ایرانی',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white60, fontSize: 14),
+                ),
+                const Spacer(),
+                ElevatedButton.icon(
+                  onPressed: () => _pickLevel(context),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 26),
+                  label: const Text('بازی آفلاین با ربات'),
+                ),
+                const SizedBox(height: 12),
+                _OnlineTile(onTap: () => _playOnline(context)),
+                const SizedBox(height: 10),
+                _ShopTile(
+                  themeName: ThemeStore.instance.theme.name,
+                  onTap: () => _openShop(context),
+                ),
+                const SizedBox(height: 10),
+                _NavTile(
+                  icon: Icons.emoji_events_outlined,
+                  label: 'تورنمنت و تقویم',
+                  onTap: () => _open(context, const TournamentsScreen()),
+                ),
+                const SizedBox(height: 10),
+                _NavTile(
+                  icon: Icons.groups_outlined,
+                  label: 'دوستان',
+                  onTap: () => _open(context, const FriendsScreen()),
+                ),
+                const Spacer(),
+                const _BuildStamp(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickLevel(BuildContext context) async {
+    final level = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: const Color(0xFF0B4736),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => const _LevelSheet(),
+    );
+    if (level == null || !context.mounted) return;
+
+    final game = OfflineGame(level: level);
+    unawaited(game.start());
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => TableScreen(controller: game)),
+    );
+    game.dispose();
+  }
+
+  Future<void> _open(BuildContext context, Widget screen) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
+  }
+
+  Future<void> _openShop(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ShopScreen()),
+    );
+  }
+
+  Future<void> _playOnline(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OnlineScreen(baseUrl: defaultApiBase),
+      ),
+    );
+  }
+}
+
+class _LevelSheet extends StatelessWidget {
+  const _LevelSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 16),
+          const Text(
+            'سطح ربات‌ها',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'دست‌ها ۱۳ کارتی است؛ ۷ دست اول، دور را می‌برد.',
+            style: TextStyle(fontSize: 12, color: Colors.white54),
+          ),
+          const SizedBox(height: 8),
+          _levelTile(context, 1, 'آسان', 'برای یاد گرفتن قواعد'),
+          _levelTile(context, 2, 'متوسط', 'بازی معمولی'),
+          _levelTile(context, 3, 'سخت', 'ربات کارت‌های بازی‌شده را می‌شمارد'),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  Widget _levelTile(BuildContext context, int level, String title, String subtitle) {
+    return ListTile(
+      onTap: () => Navigator.of(context).pop(level),
+      leading: CircleAvatar(
+        backgroundColor: gold.withValues(alpha: 0.18),
+        foregroundColor: gold,
+        child: Text('$level'),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white38),
+    );
+  }
+}
+
+class _OnlineTile extends StatelessWidget {
+  const _OnlineTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: const Icon(Icons.public_rounded, size: 20),
+      label: const SizedBox(
+        width: double.infinity,
+        child: Text('بازی آنلاین', textAlign: TextAlign.right),
+      ),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(54),
+        side: BorderSide(color: gold.withValues(alpha: 0.5)),
+        foregroundColor: Colors.white,
+      ),
+    );
+  }
+}
+
+class _ShopTile extends StatelessWidget {
+  const _ShopTile({required this.themeName, required this.onTap});
+
+  final String themeName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: const Icon(Icons.style_rounded, size: 20),
+      label: SizedBox(
+        width: double.infinity,
+        child: Text(
+          'فروشگاه',
+          textAlign: TextAlign.right,
+          style: const TextStyle(fontSize: 14),
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(54),
+        side: BorderSide(color: gold.withValues(alpha: 0.35)),
+        foregroundColor: Colors.white,
+      ),
+    );
+  }
+}
+
+/// Shows the build of the server the app is talking to. It answers the
+/// recurring question "did my rebuild actually reach the browser?" without
+/// opening DevTools.
+class _BuildStamp extends StatefulWidget {
+  const _BuildStamp();
+
+  @override
+  State<_BuildStamp> createState() => _BuildStampState();
+}
+
+class _BuildStampState extends State<_BuildStamp> {
+  String _label = 'نسخه ۰.۱ — بدون تبلیغ';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${defaultApiBase}/v1/version'))
+          .timeout(const Duration(seconds: 3));
+      if (res.statusCode != 200) return;
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      final version = body['version'] as String?;
+      final built = body['buildTime'] as String?;
+      if (!mounted || version == null) return;
+      final stamp = (built != null && built.length >= 16)
+          ? built.substring(5, 16).replaceAll('T', ' ')
+          : '';
+      setState(() {
+        _label = stamp.isEmpty
+            ? 'نسخه $version'
+            : 'نسخه $version · $stamp';
+      });
+    } catch (_) {
+      // Offline or older server: keep the static label.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      _label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: Colors.white38, fontSize: 12),
+    );
+  }
+}
+
+class _NavTile extends StatelessWidget {
+  const _NavTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 20),
+      label: SizedBox(
+        width: double.infinity,
+        child: Text(label, textAlign: TextAlign.right, style: const TextStyle(fontSize: 14)),
+      ),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(54),
+        side: BorderSide(color: gold.withValues(alpha: 0.35)),
+        foregroundColor: Colors.white,
+      ),
+    );
+  }
+}
+
+class _ComingSoon extends StatelessWidget {
+  const _ComingSoon({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white12),
+        color: Colors.black.withValues(alpha: 0.15),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.white38, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white54, fontSize: 15),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white12,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'به‌زودی',
+              style: TextStyle(fontSize: 11, color: Colors.white54),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
