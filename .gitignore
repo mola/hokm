@@ -41,3 +41,4 @@ build/
 .flutter-plugins-dependencies
 app/android/.gradle/
 app/android/local.properties
+release/

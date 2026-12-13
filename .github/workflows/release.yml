@@ -1,0 +1,64 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish (e.g. v0.1.0)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          cache: true
+
+      - name: Tests
+        run: |
+          go vet ./...
+          go test ./...
+          cd app && flutter pub get && flutter test
+
+      # The Android build links the Go engine through gomobile, and the AAR is
+      # deliberately not committed: rebuild it here.
+      - name: Bind the engine
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          ./scripts/build-engine.sh
+
+      - name: Build artefacts
+        run: ./scripts/release.sh
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            release/hokm-server-linux-amd64
+            release/hokm-server-linux-arm64
+            release/hokm-server-windows-amd64.exe
+            release/hokm-web-*.tar.gz
+            release/hokm-android-*-arm64-v8a.apk
+            release/hokm-android-*-armeabi-v7a.apk
+            release/SHA256SUMS
+          generate_release_notes: true
