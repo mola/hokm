@@ -54,10 +54,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: |
-            release/hokm-server-linux-amd64
-            release/hokm-server-linux-arm64
-            release/hokm-server-windows-amd64.exe
-            release/hokm-web-*.tar.gz
+            release/hokm-server-*.tar.gz
+            release/hokm-server-*.zip
             release/hokm-android-*-arm64-v8a.apk
             release/hokm-android-*-armeabi-v7a.apk
             release/SHA256SUMS

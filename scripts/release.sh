@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the release artefacts into release/:
 #
-#   release/hokm-server-<os>-<arch>[.exe]   static server (linux amd64/arm64, windows amd64)
-#   release/hokm-web-<version>.tar.gz       web client + server + launcher
+#   release/hokm-server-<version>-<os>-<arch>.tar.gz/.zip
+#                                           binary + web client + launcher
 #   release/hokm-android-<version>-<abi>.apk  sideloadable APK, per ABI
 #   release/SHA256SUMS                      checksums for all of the above
 #
@@ -31,6 +31,8 @@ step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+STAGE="$OUT/.stage"
+mkdir -p "$STAGE"
 
 step "server binaries ($VERSION)"
 for target in linux/amd64 linux/arm64 windows/amd64; do
@@ -42,12 +44,10 @@ for target in linux/amd64 linux/arm64 windows/amd64; do
   echo "  $name$ext"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
     go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
-      -o "$OUT/$name$ext" ./server/cmd/api
+      -o "$STAGE/$name$ext" ./server/cmd/api
 done
 
 step "web client"
-# build-dist.sh writes dist/ (server + web + launcher); the server binary is
-# rebuilt per target above, so only the web half is reused from there.
 if [ -n "${http_proxy:-}" ] || [ -n "${HTTPS_PROXY:-}" ]; then
   "$ROOT/scripts/build-dist.sh"
 else
@@ -55,38 +55,62 @@ else
   "$ROOT/scripts/build-dist.sh"
 fi
 
-step "web bundle"
-BUNDLE="$OUT/hokm-web-$VERSION"
-mkdir -p "$BUNDLE"
-cp -r "$ROOT/dist/web" "$BUNDLE/web"
-cp "$ROOT/dist/run.sh" "$BUNDLE/run.sh" 2>/dev/null || true
-cp "$ROOT/dist/VERSION" "$BUNDLE/VERSION" 2>/dev/null || true
-# run.sh launches server/hokm-api, so the bundle keeps that layout.
-mkdir -p "$BUNDLE/server"
-cp "$OUT/hokm-server-linux-amd64" "$BUNDLE/server/hokm-api"
-chmod +x "$BUNDLE/server/hokm-api" "$BUNDLE/run.sh" 2>/dev/null || true
-cp "$ROOT/README.md" "$BUNDLE/README.md"
-tar -C "$OUT" -czf "$OUT/hokm-web-$VERSION.tar.gz" "hokm-web-$VERSION"
-rm -rf "$BUNDLE"
+step "server packages"
+# Every download is self-contained: the binary, the web client beside it and a
+# launcher, so "download, run, open the browser" is the whole install.
+cat > "$STAGE/run.sh" <<'SH'
+#!/usr/bin/env bash
+# Runs the Hokm server and web client from this folder.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export HOKM_ENV="${HOKM_ENV:-prod}"
+export HOKM_HTTP_ADDR="${HOKM_HTTP_ADDR:-0.0.0.0:8080}"
+export HOKM_DB_DRIVER="${HOKM_DB_DRIVER:-sqlite}"
+export HOKM_DB_DSN="${HOKM_DB_DSN:-file:$HERE/data/hokm.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)}"
+export HOKM_WEB_DIR="${HOKM_WEB_DIR:-$HERE/web}"
+mkdir -p "$HERE/data"
+echo "Hokm on http://localhost:${HOKM_HTTP_ADDR##*:}"
+exec "$HERE/server/hokm-api" "$@"
+SH
+chmod +x "$STAGE/run.sh"
 
-step "windows bundle"
-WIN="$OUT/hokm-win-$VERSION"
-mkdir -p "$WIN/web"
-cp -r "$ROOT/dist/web" "$WIN/web"
-cp "$OUT/hokm-server-windows-amd64.exe" "$WIN/hokm-server.exe"
-cp "$ROOT/README.md" "$WIN/README.md"
-cat > "$WIN/run.bat" <<'BAT'
+cat > "$STAGE/run.bat" <<'BAT'
 @echo off
 setlocal
+set HOKM_ENV=prod
 set HOKM_WEB_DIR=%~dp0web
 set HOKM_HTTP_ADDR=0.0.0.0:8080
 set HOKM_DB_DSN=file:%~dp0data\hokm.db
 if not exist "%~dp0data" mkdir "%~dp0data"
+echo Hokm on http://localhost:8080
 start "" http://localhost:8080
 "%~dp0hokm-server.exe"
 BAT
-(cd "$OUT" && zip -qr "hokm-win-$VERSION.zip" "hokm-win-$VERSION")
-rm -rf "$WIN"
+
+for target in linux/amd64 linux/arm64 windows/amd64; do
+  os="${target%%/*}"
+  arch="${target##*/}"
+  name="hokm-server-$VERSION-$os-$arch"
+  pkg="$STAGE/$name"
+  mkdir -p "$pkg/web"
+  cp -r "$ROOT/dist/web" "$pkg/web"
+  cp "$ROOT/README.md" "$pkg/README.md"
+  cp "$ROOT/dist/VERSION" "$pkg/VERSION" 2>/dev/null || true
+
+  if [ "$os" = "windows" ]; then
+    cp "$STAGE/hokm-server-windows-amd64.exe" "$pkg/hokm-server.exe"
+    cp "$STAGE/run.bat" "$pkg/run.bat"
+    ( cd "$STAGE" && zip -qr "$OUT/$name.zip" "$name" )
+  else
+    mkdir -p "$pkg/server"
+    cp "$STAGE/hokm-server-$os-$arch" "$pkg/server/hokm-api"
+    chmod +x "$pkg/server/hokm-api"
+    cp "$STAGE/run.sh" "$pkg/run.sh"
+    chmod +x "$pkg/run.sh"
+    ( cd "$STAGE" && tar -cf - "$name" | gzip -9 > "$OUT/$name.tar.gz" )
+  fi
+done
+rm -rf "$STAGE"
 
 if [ "$WITH_APK" = "1" ]; then
   step "android apk"
