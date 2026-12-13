@@ -35,6 +35,8 @@ type Config struct {
 	GoogleClientID string
 	// VoiceDir stores short voice messages; inside the data directory by default.
 	VoiceDir string
+	// AvatarDir holds uploaded portraits.
+	AvatarDir string
 	// Match pacing. The defaults are what a real table wants; a config file can
 	// change them without a rebuild.
 	TurnSeconds    int
@@ -72,6 +74,7 @@ func Load() (Config, error) {
 		AsanakSource:    getenv("HOKM_ASANAK_SOURCE", ""),
 		GoogleClientID:  getenv("HOKM_GOOGLE_CLIENT_ID", ""),
 		VoiceDir:        getenv("HOKM_VOICE_DIR", "data/voice"),
+		AvatarDir:       getenv("HOKM_AVATAR_DIR", "data/avatars"),
 		TurnSeconds:     getint("HOKM_TURN_SECONDS", 25),
 		BotFill:         getbool("HOKM_BOT_FILL", true),
 		ReconnectGrace:  getint("HOKM_RECONNECT_GRACE", 45),

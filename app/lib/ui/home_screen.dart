@@ -2,22 +2,182 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 
 import '../game/card_theme.dart';
 import '../game/offline_game.dart';
 import '../net/api.dart';
+import '../net/profile.dart';
+import '../net/session.dart';
 import 'app_theme.dart';
+import 'avatars.dart';
+import 'login_screen.dart';
 import 'friends_screen.dart';
 import 'online_screen.dart';
 import 'shop_screen.dart';
 import 'table_screen.dart';
 import 'tournaments_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  @override
+  void initState() {
+    super.initState();
+    // The account (or guest session) is what the online screens build on.
+    Session.instance.load();
+  }
+
+  /// Avatar, name and the way in: sign up with a phone number or Google, or
+  /// just change the picture.
+  Widget _accountStrip(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Session.instance,
+      builder: (context, _) {
+        final session = Session.instance;
+        final label = session.hasAccount
+            ? (session.displayName ?? 'بازیکن')
+            : 'ورود یا ثبت‌نام با شماره موبایل';
+        return GestureDetector(
+          onTap: () => _profileSheet(context),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: session.hasAccount
+                    ? gold.withValues(alpha: 0.45)
+                    : Colors.white12,
+              ),
+            ),
+            child: Row(
+              children: [
+                AvatarBadge(token: session.avatar, size: 42),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: session.hasAccount ? Colors.white : gold,
+                        ),
+                      ),
+                      Text(
+                        session.hasAccount
+                            ? (session.isGuest
+                                ? 'حساب مهمان — با شماره موبایل به حساب دائمی تبدیل شو'
+                                : 'دوست کد: ${session.friendCode ?? '—'}')
+                            : 'بازی با مهمان هم ممکن است؛ حساب برای نگه‌داشتن پیشرفت است',
+                        style: const TextStyle(fontSize: 10, color: Colors.white38),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_left_rounded, size: 18, color: Colors.white24),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Picture and account actions in one sheet.
+  Future<void> _profileSheet(BuildContext context) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF2A0509),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'تصویر پروفایل',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: gold),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final token in avatarPortraits)
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).pop(token),
+                      child: AvatarBadge(token: token, size: 44),
+                    ),
+                  for (final entry in avatarEmoji.entries)
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).pop(entry.key),
+                      child: AvatarBadge(token: entry.key, size: 44),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).pop('gallery'),
+                      icon: const Icon(Icons.photo_library_rounded, size: 18),
+                      label: const Text('از گالری', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).pop('camera'),
+                      icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                      label: const Text('دوربین', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ElevatedButton(
+                onPressed: () => Navigator.of(context).pop('login'),
+                child: const Text('ورود / ثبت‌نام با شماره موبایل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+
+    switch (picked) {
+      case 'gallery':
+        await Profile.instance.photo(ImageSource.gallery);
+      case 'camera':
+        await Profile.instance.photo(ImageSource.camera);
+      case 'login':
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(builder: (_) => const LoginScreen()),
+        );
+      default:
+        await Profile.instance.save(picked);
+    }
+    if (context.mounted) setState(() {});
+  }
+
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
@@ -45,6 +205,8 @@ class HomeScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white60, fontSize: 14),
                 ),
+                const SizedBox(height: 18),
+                _accountStrip(context),
                 const Spacer(),
                 ElevatedButton.icon(
                   onPressed: () => _pickLevel(context),

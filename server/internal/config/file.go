@@ -19,6 +19,7 @@ type fileConfig struct {
 	AutoMigrate    *bool    `json:"autoMigrate"`
 	WebDir         *string  `json:"webDir"`
 	VoiceDir       *string  `json:"voiceDir"`
+	AvatarDir      *string  `json:"avatarDir"`
 	Secret         *string  `json:"secret"`
 	RateLimit      *int     `json:"rateLimitPerMin"`
 	CORSOrigins    []string `json:"corsOrigins"`
@@ -110,6 +111,7 @@ func (c *Config) ApplyFile(path string) error {
 	set(&c.DBDSN, f.DBDSN, "HOKM_DB_DSN")
 	set(&c.WebDir, f.WebDir, "HOKM_WEB_DIR")
 	set(&c.VoiceDir, f.VoiceDir, "HOKM_VOICE_DIR")
+	set(&c.AvatarDir, f.AvatarDir, "HOKM_AVATAR_DIR")
 	set(&c.Secret, f.Secret, "HOKM_SECRET")
 	set(&c.GoogleClientID, f.GoogleClientID, "HOKM_GOOGLE_CLIENT_ID")
 	if f.AutoMigrate != nil && !envSet("HOKM_AUTO_MIGRATE") {

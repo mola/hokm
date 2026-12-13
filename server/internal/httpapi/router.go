@@ -34,6 +34,7 @@ type Deps struct {
 	GoogleClientID  string
 	// VoiceDir is where uploaded clips are written; empty means a temp dir.
 	VoiceDir     string
+	AvatarDir    string
 	VerifyGoogle GoogleVerifier
 }
 
@@ -60,6 +61,8 @@ func New(d Deps) http.Handler {
 	r.Get("/v1/games", games)
 	r.Get("/v1/store/card-themes", cardThemesHandler)
 	r.Post("/v1/voice", d.voiceUpload)
+	r.Post("/v1/avatar", d.avatarUpload)
+	r.Get("/v1/avatar/{id}", d.avatarGet)
 	r.Get("/v1/voice/{id}", d.voiceGet)
 	r.Post("/v1/engine", engineHandler)
 	if d.Signer != nil {
@@ -69,6 +72,7 @@ func New(d Deps) http.Handler {
 		r.Post("/v1/auth/otp/verify", d.otpVerifyHandler)
 		r.Post("/v1/auth/google", d.googleHandler)
 		r.Get("/v1/auth/providers", d.providersHandler)
+		r.Post("/v1/auth/avatar", d.setAvatarHandler)
 		r.Post("/v1/realtime/ticket", ticketHandler(d.Signer))
 	}
 

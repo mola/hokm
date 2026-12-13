@@ -141,6 +141,7 @@ func run() error {
 		GoogleClientID:  cfg.GoogleClientID,
 		VerifyGoogle:    httpapi.GoogleVerifierFunc,
 		VoiceDir:        cfg.VoiceDir,
+		AvatarDir:       cfg.AvatarDir,
 	})
 	if cfg.WebDir != "" {
 		logger.Info("serving web client", "dir", cfg.WebDir)

@@ -220,6 +220,40 @@ func (d Deps) googleHandler(w http.ResponseWriter, r *http.Request) {
 	d.session(w, user)
 }
 
+// setAvatarHandler stores the chosen avatar (a portrait token) on the account.
+func (d Deps) setAvatarHandler(w http.ResponseWriter, r *http.Request) {
+	if d.DB == nil {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "unavailable", "accounts are not configured")
+		return
+	}
+	if d.Signer == nil {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "unavailable", "accounts are not configured")
+		return
+	}
+	raw := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	claims, err := d.Signer.Verify(raw, realtime.TokenAccess)
+	if err != nil {
+		httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", "ابتدا وارد شو")
+		return
+	}
+	var req struct {
+		Avatar string `json:"avatar"`
+	}
+	if err := httpx.DecodeJSON(r, &req, 4<<10); err != nil {
+		httpx.FromError(w, r, err)
+		return
+	}
+	if !realtime.ValidAvatar(req.Avatar) {
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "bad_avatar", "این تصویر پشتیبانی نمی‌شود")
+		return
+	}
+	if err := store.SetAvatar(d.DB, claims.Sub, req.Avatar); err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", "ذخیره تصویر ممکن نشد")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"avatar": req.Avatar})
+}
+
 // providersHandler tells the app which login methods this server supports.
 func (d Deps) providersHandler(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{

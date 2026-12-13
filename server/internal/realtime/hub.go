@@ -354,7 +354,10 @@ func (h *Hub) avatarOf(userID string) string {
 // avatarTokens is the whole set; anything else is refused so a client cannot
 // smuggle arbitrary text into everyone's seat list.
 // The emoji set plus the two portrait sheets the app ships (f01…f12, g01…g12).
-var avatarPattern = regexp.MustCompile(`^(fox|wolf|lion|tiger|panda|owl|frog|eagle|octopus|dragon|crown|bolt|[fg]\d{2})$`)
+// ValidAvatar reports whether a token is one the app can draw.
+func ValidAvatar(token string) bool { return avatarPattern.MatchString(token) }
+
+var avatarPattern = regexp.MustCompile(`^(fox|wolf|lion|tiger|panda|owl|frog|eagle|octopus|dragon|crown|bolt|[fg]\d{2}|u[a-z0-9]{12})$`)
 
 // setAvatar stores a choice and shows it at every seat the player holds.
 func (h *Hub) setAvatar(c *Client, token string) {
