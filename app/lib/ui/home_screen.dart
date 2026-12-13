@@ -13,6 +13,7 @@ import '../net/session.dart';
 import 'app_theme.dart';
 import 'avatars.dart';
 import 'login_screen.dart';
+import 'profile_screen.dart';
 import 'friends_screen.dart';
 import 'online_screen.dart';
 import 'shop_screen.dart';
@@ -46,7 +47,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ? (session.displayName ?? 'بازیکن')
             : 'ورود یا ثبت‌نام با شماره موبایل';
         return GestureDetector(
-          onTap: () => _profileSheet(context),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+          ),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
@@ -92,90 +95,6 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
-  }
-
-  /// Picture and account actions in one sheet.
-  Future<void> _profileSheet(BuildContext context) async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF2A0509),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'تصویر پروفایل',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: gold),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final token in avatarPortraits)
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pop(token),
-                      child: AvatarBadge(token: token, size: 44),
-                    ),
-                  for (final entry in avatarEmoji.entries)
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pop(entry.key),
-                      child: AvatarBadge(token: entry.key, size: 44),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.of(context).pop('gallery'),
-                      icon: const Icon(Icons.photo_library_rounded, size: 18),
-                      label: const Text('از گالری', style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.of(context).pop('camera'),
-                      icon: const Icon(Icons.photo_camera_rounded, size: 18),
-                      label: const Text('دوربین', style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ElevatedButton(
-                onPressed: () => Navigator.of(context).pop('login'),
-                child: const Text('ورود / ثبت‌نام با شماره موبایل'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (picked == null || !context.mounted) return;
-
-    switch (picked) {
-      case 'gallery':
-        await Profile.instance.photo(ImageSource.gallery);
-      case 'camera':
-        await Profile.instance.photo(ImageSource.camera);
-      case 'login':
-        await Navigator.of(context).push<bool>(
-          MaterialPageRoute<bool>(builder: (_) => const LoginScreen()),
-        );
-      default:
-        await Profile.instance.save(picked);
-    }
-    if (context.mounted) setState(() {});
   }
 
   Widget build(BuildContext context) {

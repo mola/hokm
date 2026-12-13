@@ -73,6 +73,7 @@ func New(d Deps) http.Handler {
 		r.Post("/v1/auth/google", d.googleHandler)
 		r.Get("/v1/auth/providers", d.providersHandler)
 		r.Post("/v1/auth/avatar", d.setAvatarHandler)
+		r.Post("/v1/auth/name", d.setDisplayNameHandler)
 		r.Post("/v1/realtime/ticket", ticketHandler(d.Signer))
 	}
 

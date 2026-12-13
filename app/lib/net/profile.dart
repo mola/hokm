@@ -2,6 +2,8 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'dart:convert';
+
 import 'api.dart';
 import 'session.dart';
 
@@ -42,6 +44,38 @@ class Profile {
     if (avatar == null) return null;
     await save(avatar);
     return avatar;
+  }
+
+  /// Renames the account. Returns null on success, or the message to show.
+  Future<String?> saveName(String name) async {
+    final token = Session.instance.token;
+    if (token == null) return 'ابتدا وارد شو';
+    final trimmed = name.trim();
+    if (trimmed.runes.length < 3) return 'نام باید حداقل ۳ نویسه باشد';
+    try {
+      final base = await resolveApiBase();
+      final res = await http
+          .post(
+            Uri.parse('$base/v1/auth/name'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: '{"name":${jsonEncode(trimmed)}}',
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        await Session.instance.rename(trimmed);
+        return null;
+      }
+      return switch (res.statusCode) {
+        409 => 'این نام قبلاً برده شده است',
+        422 => 'نام باید بین ۳ تا ۲۴ نویسه باشد',
+        _ => 'ذخیره نام ممکن نشد',
+      };
+    } catch (_) {
+      return 'اتصال برقرار نشد';
+    }
   }
 
   /// Stores a token on the account. Best effort: the app keeps it locally even

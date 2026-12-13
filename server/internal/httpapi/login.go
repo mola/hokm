@@ -254,6 +254,48 @@ func (d Deps) setAvatarHandler(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"avatar": req.Avatar})
 }
 
+// setDisplayNameHandler renames the account. Names are unique so players can be
+// recognised at a table.
+func (d Deps) setDisplayNameHandler(w http.ResponseWriter, r *http.Request) {
+	if d.DB == nil || d.Signer == nil {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "unavailable", "accounts are not configured")
+		return
+	}
+	raw := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	claims, err := d.Signer.Verify(raw, realtime.TokenAccess)
+	if err != nil {
+		httpx.Error(w, r, http.StatusUnauthorized, "unauthorized", "ابتدا وارد شو")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := httpx.DecodeJSON(r, &req, 4<<10); err != nil {
+		httpx.FromError(w, r, err)
+		return
+	}
+	name := strings.Join(strings.Fields(req.Name), " ")
+	if runes := []rune(name); len(runes) < 3 || len(runes) > 24 {
+		httpx.Error(w, r, http.StatusUnprocessableEntity, "bad_name", "نام باید بین ۳ تا ۲۴ نویسه باشد")
+		return
+	}
+
+	taken, err := store.NameTaken(d.DB, claims.Sub, name)
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", "ذخیره نام ممکن نشد")
+		return
+	}
+	if taken {
+		httpx.Error(w, r, http.StatusConflict, "name_taken", "این نام قبلاً برده شده است")
+		return
+	}
+	if err := store.SetDisplayName(d.DB, claims.Sub, name); err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "internal", "ذخیره نام ممکن نشد")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"displayName": name})
+}
+
 // providersHandler tells the app which login methods this server supports.
 func (d Deps) providersHandler(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{

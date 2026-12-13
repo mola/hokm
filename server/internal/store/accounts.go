@@ -196,3 +196,19 @@ func IsRegistered(db *gorm.DB, tournamentID, userID string) (bool, error) {
 func SetAvatar(db *gorm.DB, userID, avatar string) error {
 	return db.Model(&User{}).Where("id = ?", userID).Update("avatar", avatar).Error
 }
+
+// NameTaken reports whether another account already uses this display name,
+// ignoring case. Names are how players recognise each other at a table, so two
+// "Ali"s would be a bug.
+func NameTaken(db *gorm.DB, userID, name string) (bool, error) {
+	var count int64
+	err := db.Model(&User{}).
+		Where("LOWER(display_name) = LOWER(?) AND id <> ?", name, userID).
+		Count(&count).Error
+	return count > 0, err
+}
+
+// SetDisplayName stores a validated, unique name.
+func SetDisplayName(db *gorm.DB, userID, name string) error {
+	return db.Model(&User{}).Where("id = ?", userID).Update("display_name", name).Error
+}

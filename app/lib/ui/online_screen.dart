@@ -134,7 +134,7 @@ class _OnlineScreenState extends State<OnlineScreen> {
             icon: Icons.meeting_room_rounded,
             title: 'ساخت اتاق با دوستان',
             subtitle: 'یک کد می‌گیری و برای دوستانت می‌فرستی',
-            onTap: () => _createWithPassword(context),
+            onTap: () => _createRoom(),
           ),
           const SizedBox(height: 12),
           _menuButton(
@@ -454,16 +454,10 @@ class _OnlineScreenState extends State<OnlineScreen> {
     );
   }
 
-  Future<void> _createWithPassword(BuildContext context) async {
-    final password = await _ask(
-      context,
-      title: 'رمز اتاق (اختیاری)',
-      hint: 'اگر خالی بگذاری، هر کسی با کد وارد می‌شود',
-      obscure: true,
-      confirm: 'ساخت اتاق',
-    );
-    if (password == null) return;
-    await _game.createRoom(password: password);
+  /// Creating a room is one tap: the password is a room option the host sets
+  /// afterwards, not a question asked before the room exists.
+  Future<void> _createRoom() async {
+    await _game.createRoom();
   }
 
   Future<void> _joinWithCode(BuildContext context) async {
