@@ -162,6 +162,10 @@ func run() error {
 	})
 	if cfg.WebDir != "" {
 		logger.Info("serving web client", "dir", cfg.WebDir)
+		if _, err := os.Stat(filepath.Join(cfg.WebDir, "index.html")); err != nil {
+			logger.Warn("no index.html there: GET / will answer 404",
+				"dir", cfg.WebDir)
+		}
 	}
 
 	srv := &http.Server{

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // fileConfig is the on-disk form. Pointers distinguish "absent" from a zero
@@ -138,6 +139,20 @@ func (c *Config) ApplyFile(path string) error {
 			c.AsanakSource = f.Asanak.Source
 		}
 	}
+	// Paths in the file are relative to the file, not to whatever directory the
+	// process happens to start in. Without this, launching the binary from
+	// anywhere else serves no web client at all ("no route for GET /").
+	base := filepath.Dir(path)
+	c.WebDir = resolvePath(c.WebDir, base)
+	c.VoiceDir = resolvePath(c.VoiceDir, base)
+	c.AvatarDir = resolvePath(c.AvatarDir, base)
+	c.DBDSN = resolveDSN(c.DBDSN, base)
+	if c.WebDir == "" {
+		if candidate := filepath.Join(base, "web"); dirExists(candidate) {
+			c.WebDir = candidate
+		}
+	}
+
 	if f.Timings != nil {
 		if f.Timings.TurnSeconds >= 5 {
 			c.TurnSeconds = f.Timings.TurnSeconds
@@ -148,6 +163,33 @@ func (c *Config) ApplyFile(path string) error {
 		}
 	}
 	return nil
+}
+
+func resolvePath(value, base string) string {
+	if value == "" || filepath.IsAbs(value) {
+		return value
+	}
+	return filepath.Join(base, value)
+}
+
+// resolveDSN makes "file:data/hokm.db?..." absolute, leaving other drivers and
+// absolute paths alone.
+func resolveDSN(dsn, base string) string {
+	const prefix = "file:"
+	if !strings.HasPrefix(dsn, prefix) || filepath.IsAbs(strings.TrimPrefix(dsn, prefix)) {
+		return dsn
+	}
+	rest := strings.TrimPrefix(dsn, prefix)
+	query := ""
+	if i := strings.IndexByte(rest, '?'); i >= 0 {
+		rest, query = rest[:i], rest[i:]
+	}
+	return prefix + filepath.Join(base, rest) + query
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func envSet(name string) bool {
