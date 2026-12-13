@@ -41,7 +41,8 @@ for target in linux/amd64 linux/arm64 windows/amd64; do
   [ "$os" = "windows" ] && ext=".exe"
   echo "  $name$ext"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-    go build -trimpath -ldflags "-s -w" -o "$OUT/$name$ext" ./server/cmd/api
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+      -o "$OUT/$name$ext" ./server/cmd/api
 done
 
 step "web client"
@@ -67,6 +68,25 @@ chmod +x "$BUNDLE/server/hokm-api" "$BUNDLE/run.sh" 2>/dev/null || true
 cp "$ROOT/README.md" "$BUNDLE/README.md"
 tar -C "$OUT" -czf "$OUT/hokm-web-$VERSION.tar.gz" "hokm-web-$VERSION"
 rm -rf "$BUNDLE"
+
+step "windows bundle"
+WIN="$OUT/hokm-win-$VERSION"
+mkdir -p "$WIN/web"
+cp -r "$ROOT/dist/web" "$WIN/web"
+cp "$OUT/hokm-server-windows-amd64.exe" "$WIN/hokm-server.exe"
+cp "$ROOT/README.md" "$WIN/README.md"
+cat > "$WIN/run.bat" <<'BAT'
+@echo off
+setlocal
+set HOKM_WEB_DIR=%~dp0web
+set HOKM_HTTP_ADDR=0.0.0.0:8080
+set HOKM_DB_DSN=file:%~dp0data\hokm.db
+if not exist "%~dp0data" mkdir "%~dp0data"
+start "" http://localhost:8080
+"%~dp0hokm-server.exe"
+BAT
+(cd "$OUT" && zip -qr "hokm-win-$VERSION.zip" "hokm-win-$VERSION")
+rm -rf "$WIN"
 
 if [ "$WITH_APK" = "1" ]; then
   step "android apk"
