@@ -138,3 +138,16 @@ edit; `hokm-server -print-config` prints the same defaults to stdout.
   explicitly when several servers must accept each other's sessions.
 - Values in the environment always win over the file, so a systemd unit or a
   docker `-e` still overrides what is on disk.
+
+## Where the data lives
+
+`dist/data/` holds everything that is not code: `hokm.db` (accounts, friends,
+tournaments), `secret` (the signing key, so sessions survive restarts), the
+uploaded voice clips and avatar portraits. `scripts/build-dist.sh` **preserves**
+that folder and your `hokm.json` across rebuilds — moving to another machine
+means copying `dist/` with `data/` intact, and logging in with the same phone
+number then finds the same account.
+
+A fresh database explains the classic symptom: "I logged in with my number and
+my profile was gone" — the number created a new account because it was a new
+database, not because the login was wrong.

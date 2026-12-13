@@ -34,11 +34,12 @@ source "$ROOT/scripts/env.sh"
 step() { printf '\n==> %s\n' "$1"; }
 
 step "cleaning dist/"
-# Keep a config the operator edited: rebuilding must not lose the SMS account
-# or the port they chose.
-if [ -f "$DIST/hokm.json" ]; then
-  cp "$DIST/hokm.json" /tmp/hokm.json.keep
-fi
+# Keep what the operator owns: the config, and the DATA — the sqlite database,
+# the signing secret, uploaded voice clips and avatars. Losing the database on a
+# rebuild looks exactly like "my account disappeared".
+KEEP="$(mktemp -d)"
+if [ -f "$DIST/hokm.json" ]; then cp "$DIST/hokm.json" "$KEEP/hokm.json"; fi
+if [ -d "$DIST/data" ]; then cp -a "$DIST/data" "$KEEP/data"; fi
 rm -rf "$DIST"
 mkdir -p "$DIST/server" "$DIST/web" "$DIST/data"
 
@@ -69,10 +70,9 @@ cp -a "$ROOT/app/build/web/." "$DIST/web/"
 # Defensive: an older build may have left one behind.
 rm -f "$DIST/web/flutter_service_worker.js"
 
-if [ -f /tmp/hokm.json.keep ]; then
-  cp /tmp/hokm.json.keep "$DIST/hokm.json"
-  rm -f /tmp/hokm.json.keep
-fi
+if [ -f "$KEEP/hokm.json" ]; then cp "$KEEP/hokm.json" "$DIST/hokm.json"; fi
+if [ -d "$KEEP/data" ]; then cp -a "$KEEP/data" "$DIST/data"; fi
+rm -rf "$KEEP"
 
 cat > "$DIST/run.sh" <<'LAUNCHER'
 #!/usr/bin/env bash
