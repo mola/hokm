@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../engine/table_view.dart';
 import '../game/card_theme.dart';
@@ -292,9 +293,14 @@ class _TableScreenState extends State<TableScreen> {
     final clip = randomShoutClips(_random, last: _lastClip);
     _lastClip = clip;
     try {
-      await _shoutPlayer.play(AssetSource('assets/sounds/$clip.wav'));
-    } catch (_) {
+      // The clip is read here and handed over as bytes: every platform takes
+      // the same path, with nothing left to a platform's own asset lookup.
+      final bytes = await rootBundle.load('assets/sounds/$clip.wav');
+      await _shoutPlayer.stop();
+      await _shoutPlayer.play(BytesSource(bytes.buffer.asUint8List()));
+    } catch (error) {
       // No audio plugin (a test run) or a busy player: the card still plays.
+      debugPrint('shout clip did not play: $error');
     }
   }
 
