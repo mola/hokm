@@ -35,6 +35,11 @@ type Config struct {
 	GoogleClientID string
 	// VoiceDir stores short voice messages; inside the data directory by default.
 	VoiceDir string
+	// Match pacing. The defaults are what a real table wants; a config file can
+	// change them without a rebuild.
+	TurnSeconds    int
+	BotFill        bool
+	ReconnectGrace int
 	// Secret signs session and socket tokens. Empty means "generate one at
 	// boot", which is fine for a single dev process but logs everyone out on
 	// restart.
@@ -67,11 +72,28 @@ func Load() (Config, error) {
 		AsanakSource:    getenv("HOKM_ASANAK_SOURCE", ""),
 		GoogleClientID:  getenv("HOKM_GOOGLE_CLIENT_ID", ""),
 		VoiceDir:        getenv("HOKM_VOICE_DIR", "data/voice"),
+		TurnSeconds:     getint("HOKM_TURN_SECONDS", 25),
+		BotFill:         getbool("HOKM_BOT_FILL", true),
+		ReconnectGrace:  getint("HOKM_RECONNECT_GRACE", 45),
 	}
 	if err := c.Validate(); err != nil {
 		return c, err
 	}
 	return c, nil
+}
+
+// LoadFrom applies a config file on top of the environment: the environment
+// keeps winning, so a systemd unit or a docker run still overrides the file.
+func LoadFrom(path string) (Config, error) {
+	c, err := Load()
+	if err != nil {
+		return c, err
+	}
+	resolved := FindFile(path)
+	if err := c.ApplyFile(resolved); err != nil {
+		return c, err
+	}
+	return c, c.Validate()
 }
 
 // Validate rejects a configuration the server cannot start with.

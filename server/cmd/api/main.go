@@ -5,12 +5,16 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"hokm/server/internal/config"
 	"hokm/server/internal/httpapi"
@@ -32,7 +36,32 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load()
+	configPath := flag.String("config", "", "path to hokm.json (default: beside the executable)")
+	writeConfig := flag.String("write-config", "", "write a default config file to this path and exit")
+	printConfig := flag.Bool("print-config", false, "print the default config and exit")
+	flag.Parse()
+
+	if *printConfig {
+		fmt.Print(config.DefaultFile)
+		return nil
+	}
+	if *writeConfig != "" {
+		if err := config.WriteDefault(*writeConfig); err != nil {
+			return err
+		}
+		fmt.Println("wrote", *writeConfig)
+		return nil
+	}
+	if resolved := config.FindFile(*configPath); resolved != "" {
+		slog.Info("config file", "path", resolved)
+	} else if *configPath == "" {
+		// First run: leave something to edit next time.
+		if exe, err := os.Executable(); err == nil {
+			_ = config.WriteDefault(filepath.Join(filepath.Dir(exe), "hokm.json"))
+		}
+	}
+
+	cfg, err := config.LoadFrom(*configPath)
 	if err != nil {
 		return err
 	}
@@ -58,6 +87,15 @@ func run() error {
 	}
 	signer := realtime.NewSigner(secret)
 	hub := realtime.NewHub(signer, logger)
+	// Pacing comes from the config file too, so a table can be tuned without a
+	// rebuild: how long a player may think, bot delays, reconnect grace.
+	botFill := time.Hour
+	if cfg.BotFill {
+		botFill = 20 * time.Second
+	}
+	hub.SetTimings(botFill, time.Duration(cfg.TurnSeconds)*time.Second,
+		900*time.Millisecond, 1600*time.Millisecond, 1100*time.Millisecond)
+	hub.SetReconnectGrace(time.Duration(cfg.ReconnectGrace) * time.Second)
 	defer hub.Close()
 	hub.AvatarOf = func(userID string) string {
 		var u store.User
