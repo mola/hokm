@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:record/record.dart';
@@ -20,8 +21,7 @@ class VoiceMessenger {
   final AudioRecorder _recorder = AudioRecorder();
   final AudioPlayer _player = AudioPlayer();
 
-  StreamSubscription<Uint8List>? _sub;
-  final BytesBuilder _chunks = BytesBuilder(copy: false);
+  String? _path;
   DateTime? _startedAt;
 
   bool get recording => _startedAt != null;
@@ -36,11 +36,15 @@ class VoiceMessenger {
     if (_startedAt != null) return true;
     if (!await _recorder.hasPermission()) return false;
 
-    _chunks.clear();
-    final stream = await _recorder.startStream(
+    // A file, not a stream: the container is written properly and the upload
+    // can retry it, which a raw chunk stream cannot.
+    final dir = await getTemporaryDirectory();
+    final path = '${dir.path}/hokm-${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _recorder.start(
       const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000),
+      path: path,
     );
-    _sub = stream.listen(_chunks.add);
+    _path = path;
     _startedAt = DateTime.now();
     return true;
   }
@@ -52,23 +56,22 @@ class VoiceMessenger {
     if (startedAt == null) return null;
     _startedAt = null;
 
-    await _recorder.stop();
-    await _sub?.cancel();
-    _sub = null;
+    final stopped = await _recorder.stop();
+    final path = stopped ?? _path;
+    _path = null;
 
     final ms = DateTime.now().difference(startedAt).inMilliseconds;
-    final bytes = _chunks.takeBytes();
-    _chunks.clear();
-    if (ms < 400 || bytes.length < 512) return null;
+    if (path == null || ms < 400) return null;
+    final file = File(path);
+    if (!await file.exists() || await file.length() < 512) return null;
 
     final base = await resolveApiBase();
     final request = http.MultipartRequest('POST', Uri.parse('$base/v1/voice'));
     final token = Session.instance.token;
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
-    request.files.add(http.MultipartFile.fromBytes(
+    request.files.add(await http.MultipartFile.fromPath(
       'audio',
-      bytes,
-      filename: 'clip.m4a',
+      path,
       contentType: MediaType('audio', 'mp4'),
     ));
 
@@ -76,6 +79,7 @@ class VoiceMessenger {
         .timeout(const Duration(seconds: 15));
     if (res.statusCode != 200) return null;
 
+    unawaited(File(path).delete().catchError((_) => File(path)));
     final id = _jsonId(res.body);
     if (id == null) return null;
     return (id: id, ms: ms);
@@ -91,10 +95,9 @@ class VoiceMessenger {
   Future<void> cancel() async {
     if (_startedAt == null) return;
     _startedAt = null;
-    await _recorder.stop();
-    await _sub?.cancel();
-    _sub = null;
-    _chunks.clear();
+    final path = await _recorder.stop();
+    _path = null;
+    if (path != null) unawaited(File(path).delete().catchError((_) => File(path)));
   }
 
   String? _jsonId(String body) {

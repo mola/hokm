@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../game/card_theme.dart';
 import 'playing_card.dart';
+import '../avatars.dart';
 
 /// The ornate table from the reference app: a dark wooden frame, a gold rim and
 /// the green felt inside it.
@@ -155,11 +156,14 @@ class SeatPlate extends StatelessWidget {
             children: [
               FanOfBacks(size: compact ? 11 : 13, theme: theme),
               const SizedBox(width: 4),
-              Icon(
-                isBot ? Icons.smart_toy_rounded : Icons.person_rounded,
-                size: 12,
-                color: isBot ? Colors.white38 : const Color(0xFF7FD1A0),
-              ),
+              if (avatar.isNotEmpty)
+                AvatarBadge(token: avatar, size: compact ? 14 : 16)
+              else
+                Icon(
+                  isBot ? Icons.smart_toy_rounded : Icons.person_rounded,
+                  size: 12,
+                  color: isBot ? Colors.white38 : const Color(0xFF7FD1A0),
+                ),
               const SizedBox(width: 3),
               if (auto)
                 const Padding(

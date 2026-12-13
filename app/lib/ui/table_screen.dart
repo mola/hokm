@@ -9,6 +9,7 @@ import '../net/session.dart';
 import '../game/game_controller.dart';
 import '../game/online_game.dart';
 import '../net/voice.dart';
+import 'avatars.dart';
 import 'app_theme.dart';
 import 'widgets/hakem_lot_overlay.dart';
 import 'widgets/playing_card.dart';
@@ -64,6 +65,11 @@ class _TableScreenState extends State<TableScreen> {
   String? _turnKey;
   Timer? _ticker;
 
+  /// Chat lines already announced, and whether the sheet is open (nothing to
+  /// announce while the player is reading it).
+  int _seenChat = 0;
+  bool _chatOpen = false;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -95,6 +101,11 @@ class _TableScreenState extends State<TableScreen> {
                         Duration(milliseconds: view.turnEndsInMs))
                     : null;
               }
+              if (_game is OnlineGame) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _announceChat(_game as OnlineGame);
+                });
+              }
               final lot = view.hakemLot;
               final lotKey = lot == null
                   ? null
@@ -118,14 +129,66 @@ class _TableScreenState extends State<TableScreen> {
                             : null,
                       ),
                       Expanded(
-                        child: FeltTable(
-                          child: _Table(
-                            view: view,
-                            seatInfo: _game.seatInfo,
-                            online: _game.isOnline,
-                            theme: theme,
-                            secondsLeft: (seat) => _secondsLeft(view, seat),
-                          ),
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: FeltTable(
+                                child: _Table(
+                                  view: view,
+                                  seatInfo: _game.seatInfo,
+                                  online: _game.isOnline,
+                                  theme: theme,
+                                  secondsLeft: (seat) =>
+                                      _secondsLeft(view, seat),
+                                ),
+                              ),
+                            ),
+                            // Whose turn it is, in one glance: the acting
+                            // player's portrait, large, over the felt.
+                            if (view.phase == 'play' || view.phase == 'hokm')
+                              Positioned(
+                                top: 10,
+                                left: 10,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 200),
+                                  child: AvatarBadge(
+                                    key: ValueKey(view.turn),
+                                    token:
+                                        _game.seatInfo(view.turn)?.avatar ?? '',
+                                    size: 64,
+                                  ),
+                                ),
+                              ),
+                            // The chat lives on the felt too, so it cannot be
+                            // squeezed out of a crowded header.
+                            if (_game is OnlineGame)
+                              Positioned(
+                                right: 10,
+                                bottom: 10,
+                                child: TextButton.icon(
+                                  onPressed: () => _showChat(
+                                      context, _game as OnlineGame),
+                                  icon: const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 18,
+                                    color: gold,
+                                  ),
+                                  label: const Text(
+                                    'گفتگو',
+                                    style: TextStyle(
+                                        fontSize: 11, color: gold),
+                                  ),
+                                  style: TextButton.styleFrom(
+                                    backgroundColor: const Color(0xCC120306),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20),
+                                      side: BorderSide(
+                                          color: gold.withValues(alpha: 0.4)),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       _Tray(view: view, game: _game, theme: theme),
@@ -164,8 +227,48 @@ class _TableScreenState extends State<TableScreen> {
     );
   }
 
-  void _showChat(BuildContext context, OnlineGame game) {
-    showModalBottomSheet<void>(
+  /// Every player sees an incoming line, even with the sheet closed: a small
+  /// banner over the table with the sender's name.
+  void _announceChat(OnlineGame game) {
+    if (game.chat.length <= _seenChat) return;
+    final line = game.chat.last;
+    _seenChat = game.chat.length;
+    if (_chatOpen) return;
+    if (line.seat == (game.mySeat?.seat ?? -1)) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xF21B0407),
+        content: Row(
+          children: [
+            Icon(
+              line.isVoice
+                  ? Icons.graphic_eq_rounded
+                  : Icons.chat_bubble_outline_rounded,
+              size: 16,
+              color: gold,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${line.from}: ${line.isVoice ? 'پیام صوتی' : line.text}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ));
+  }
+
+  Future<void> _showChat(BuildContext context, OnlineGame game) async {
+    _chatOpen = true;
+    _seenChat = game.chat.length;
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF2A0509),
@@ -174,6 +277,7 @@ class _TableScreenState extends State<TableScreen> {
       ),
       builder: (_) => _ChatSheet(game: game),
     );
+    _chatOpen = false;
   }
 
   Widget _boot() {
@@ -857,16 +961,7 @@ class _ChatSheetState extends State<_ChatSheet> {
     super.dispose();
   }
 
-  /// Press to record, press again to send. Very short taps are discarded.
-  Future<void> _toggleVoice() async {
-    if (_voice.recording) {
-      setState(() => _busy = true);
-      final clip = await _voice.stopAndUpload();
-      if (!mounted) return;
-      setState(() => _busy = false);
-      if (clip != null) await widget.game.sendVoice(clip.id, clip.ms);
-      return;
-    }
+  Future<void> _startVoice() async {
     final started = await _voice.start();
     if (!mounted) return;
     if (!started) {
@@ -876,13 +971,33 @@ class _ChatSheetState extends State<_ChatSheet> {
       return;
     }
     setState(() {});
-    // Redraw so the stop icon and timer show while recording.
     Future.doWhile(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted || !_voice.recording) return false;
       setState(() {});
       return true;
     });
+  }
+
+  /// Release: upload and send. A tap that lasted under 0.4s sends nothing.
+  Future<void> _finishVoice() async {
+    if (!_voice.recording) return;
+    setState(() => _busy = true);
+    final clip = await _voice.stopAndUpload();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (clip != null) {
+      await widget.game.sendVoice(clip.id, clip.ms);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('پیام صوتی کوتاه بود؛ نگه‌دار و حرف بزن')),
+      );
+    }
+  }
+
+  Future<void> _cancelVoice() async {
+    await _voice.cancel();
+    if (mounted) setState(() {});
   }
 
   void _send() {
@@ -1005,16 +1120,23 @@ class _ChatSheetState extends State<_ChatSheet> {
                             enabled: !_voice.recording,
                           ),
                         ),
-                        IconButton(
-                          onPressed: _busy ? null : _toggleVoice,
-                          tooltip: 'پیام صوتی',
-                          icon: Icon(
-                            _voice.recording
-                                ? Icons.stop_circle_rounded
-                                : Icons.mic_rounded,
-                            color: _voice.recording
-                                ? const Color(0xFFF28B82)
-                                : gold,
+                        GestureDetector(
+                          // Hold to talk, release to send: the way a walkie
+                          // talkie works, and one gesture instead of two taps.
+                          onLongPressStart: _busy ? null : (_) => _startVoice(),
+                          onLongPressEnd: (_) => _finishVoice(),
+                          onLongPressCancel: _cancelVoice,
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Icon(
+                              _voice.recording
+                                  ? Icons.fiber_manual_record_rounded
+                                  : Icons.mic_rounded,
+                              size: 24,
+                              color: _voice.recording
+                                  ? const Color(0xFFF28B82)
+                                  : gold,
+                            ),
                           ),
                         ),
                         IconButton(
