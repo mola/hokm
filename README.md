@@ -20,7 +20,7 @@ contract. Go server, Flutter client (Android + web), no ads.
 | Google sign-in (server) | **done** — needs an OAuth client id to enable |
 | Reconnect to a live table | **done** — 45 s seat reservation |
 | Phone OTP / Google login, brackets, billing | not started |
-| Billing (Google / Myket / Bazaar) | not started — see `docs/reference-apk.md` |
+| Billing (Google / Myket / Bazaar) | not started |
 
 `go test ./...` is green; `go vet ./...` is clean.
 
@@ -135,8 +135,7 @@ not a code change (see `docs/rules.md`):
 - losing hakem passes the role one seat counter-clockwise
 - 25 s turn clock (enforced by the server, not the engine)
 
-## Reference material
+## Billing notes
 
-`docs/reference-apk.md` records what `work/_سلطان_حکم_پاسور_بازی_myket.apk`
-actually contained — it is the Myket store client, not a Hokm game — and the
-Myket billing contract extracted from it, which the payment phase builds on.
+The Myket store contract (`ir.mservices.market`) is what payments will be built
+on. Nothing is implemented yet, and no purchase flow is exposed in the app.
