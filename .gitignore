@@ -1,21 +1,43 @@
+# Go
+/api
+/bin/
+*.test
+*.out
+coverage.*
+profile.cov
+
+# Local server data: sqlite files and uploaded voice clips
+data/
 *.db
 *.db-*
-*.db-shm
-*.db-wal
-/bin/
-/api
-.DS_Store
 *.log
+
+# Built engine binding (gomobile output, rebuilt by scripts/build-engine.sh)
+app/android/app/libs/*.aar
+
+# Build output (rebuilt by scripts/build-dist.sh)
+dist/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+
+# Editors and OS
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Flutter, when built from the repo root
 .dart_tool/
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
 app/android/.gradle/
 app/android/local.properties
-.idea/
-*.iml
-dist/
-# Built engine binding (gomobile output)
-app/android/app/libs/*.aar
-# Uploaded voice clips and local data
-data/

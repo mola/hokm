@@ -46,3 +46,15 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Android signing and local paths
+/android/local.properties
+/android/key.properties
+*.jks
+*.keystore
+!android/app/debug.keystore
+/android/app/.cxx/
+/android/captures/
+
+# CanvasKit is copied into the web build by scripts/build-dist.sh
+/web/canvaskit/
