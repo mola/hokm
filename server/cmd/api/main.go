@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -82,8 +83,17 @@ func run() error {
 
 	secret := []byte(cfg.Secret)
 	if len(secret) == 0 {
-		secret = realtime.RandomSecret()
-		logger.Warn("HOKM_SECRET is not set; signing a random secret, sessions end with the process")
+		// A random secret per boot logs everyone out and, worse, invalidates a
+		// socket ticket that was handed out moments before a restart. Keep one
+		// beside the database instead.
+		persisted, path, err := loadOrCreateSecret(cfg.VoiceDir)
+		if err != nil {
+			logger.Warn("cannot persist the signing secret", "err", err)
+			secret = realtime.RandomSecret()
+		} else {
+			secret = persisted
+			logger.Info("signing secret", "file", path)
+		}
 	}
 	signer := realtime.NewSigner(secret)
 	hub := realtime.NewHub(signer, logger)
@@ -176,6 +186,28 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// loadOrCreateSecret keeps the signing secret across restarts, in the data
+// folder next to the voice clips. Without it a restart invalidates every
+// socket ticket and session handed out a moment earlier.
+func loadOrCreateSecret(near string) ([]byte, string, error) {
+	dir := filepath.Dir(near)
+	if dir == "." || dir == "" {
+		dir = "data"
+	}
+	path := filepath.Join(dir, "secret")
+	if raw, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(raw))) >= 32 {
+		return []byte(strings.TrimSpace(string(raw))), path, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, path, err
+	}
+	value := hex.EncodeToString(realtime.RandomSecret())
+	if err := os.WriteFile(path, []byte(value+"\n"), 0o600); err != nil {
+		return nil, path, err
+	}
+	return []byte(value), path, nil
 }
 
 func logLevel(v string) slog.Level {
