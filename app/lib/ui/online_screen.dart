@@ -166,6 +166,11 @@ class _OnlineScreenState extends State<OnlineScreen> {
           spacing: 10,
           runSpacing: 10,
           children: [
+            for (final token in avatarPortraits)
+              GestureDetector(
+                onTap: () => Navigator.of(context).pop(token),
+                child: AvatarBadge(token: token, size: 46),
+              ),
             for (final entry in avatarEmoji.entries)
               GestureDetector(
                 onTap: () => Navigator.of(context).pop(entry.key),

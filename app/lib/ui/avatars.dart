@@ -19,6 +19,21 @@ const Map<String, String> avatarEmoji = {
 
 String avatarGlyph(String? token) => avatarEmoji[token] ?? '';
 
+/// Portrait avatars cropped from the two provided sheets: f01…f12 (fantasy
+/// heroes) and g01…g12 (glamour).
+final RegExp _assetToken = RegExp(r'^[fg]\d{2}$');
+
+String? avatarAsset(String? token) {
+  if (token == null || !_assetToken.hasMatch(token)) return null;
+  return 'assets/avatars/$token.png';
+}
+
+/// Every picture the picker offers, portraits first.
+const List<String> avatarPortraits = [
+  'f01', 'f02', 'f03', 'f04', 'f05', 'f06', 'f07', 'f08', 'f09', 'f10', 'f11', 'f12',
+  'g01', 'g02', 'g03', 'g04', 'g05', 'g06', 'g07', 'g08', 'g09', 'g10', 'g11', 'g12',
+];
+
 /// A round avatar badge. Falls back to the person icon when nothing is chosen.
 class AvatarBadge extends StatelessWidget {
   const AvatarBadge({
@@ -35,6 +50,33 @@ class AvatarBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final glyph = avatarGlyph(token);
+    final asset = avatarAsset(token);
+    if (asset != null) {
+      final picture = ClipOval(
+        child: Image.asset(
+          asset,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+        ),
+      );
+      final framed = Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: const Color(0xFFD8B44A).withValues(alpha: 0.7),
+            width: size >= 34 ? 1.6 : 1.2,
+          ),
+        ),
+        child: picture,
+      );
+      if (onTap == null) return framed;
+      return GestureDetector(onTap: onTap, child: framed);
+    }
+
     final child = Container(
       width: size,
       height: size,

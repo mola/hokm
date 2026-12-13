@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -352,15 +353,12 @@ func (h *Hub) avatarOf(userID string) string {
 
 // avatarTokens is the whole set; anything else is refused so a client cannot
 // smuggle arbitrary text into everyone's seat list.
-var avatarTokens = map[string]bool{
-	"fox": true, "wolf": true, "lion": true, "tiger": true,
-	"panda": true, "owl": true, "frog": true, "eagle": true,
-	"octopus": true, "dragon": true, "crown": true, "bolt": true,
-}
+// The emoji set plus the two portrait sheets the app ships (f01…f12, g01…g12).
+var avatarPattern = regexp.MustCompile(`^(fox|wolf|lion|tiger|panda|owl|frog|eagle|octopus|dragon|crown|bolt|[fg]\d{2})$`)
 
 // setAvatar stores a choice and shows it at every seat the player holds.
 func (h *Hub) setAvatar(c *Client, token string) {
-	if !avatarTokens[token] {
+	if !avatarPattern.MatchString(token) {
 		c.sendJSON(frame{T: "error", Code: "bad_avatar", Msg: "این تصویر پشتیبانی نمی‌شود"})
 		return
 	}
