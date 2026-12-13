@@ -33,15 +33,14 @@ source "$ROOT/scripts/env.sh"
 
 step() { printf '\n==> %s\n' "$1"; }
 
-step "cleaning dist/"
-# Keep what the operator owns: the config, and the DATA — the sqlite database,
-# the signing secret, uploaded voice clips and avatars. Losing the database on a
-# rebuild looks exactly like "my account disappeared".
-KEEP="$(mktemp -d)"
-if [ -f "$DIST/hokm.json" ]; then cp "$DIST/hokm.json" "$KEEP/hokm.json"; fi
-if [ -d "$DIST/data" ]; then cp -a "$DIST/data" "$KEEP/data"; fi
-rm -rf "$DIST"
+step "preparing dist/"
+# Nothing outside the folders this script owns is touched: dist/data (database,
+# signing secret, uploads) and dist/hokm.json belong to the operator, and any
+# file they added is theirs. Only the web client is replaced wholesale, because
+# a stale asset would otherwise survive into the new build.
 mkdir -p "$DIST/server" "$DIST/web" "$DIST/data"
+rm -rf "$DIST/web"
+mkdir -p "$DIST/web"
 
 step "building the API (linux/amd64, static)"
 (
@@ -49,8 +48,11 @@ step "building the API (linux/amd64, static)"
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     -trimpath \
     -ldflags "-s -w -X main.version=$VERSION -X main.buildTime=$BUILD_TIME" \
-    -o "$DIST/server/hokm-api" \
+    -o "$DIST/server/hokm-api.new" \
     ./server/cmd/api
+  # Rename over the old binary: replacing a running executable in place fails
+  # with "text file busy".
+  mv -f "$DIST/server/hokm-api.new" "$DIST/server/hokm-api"
 )
 
 step "building the web client"
@@ -69,10 +71,6 @@ step "building the web client"
 cp -a "$ROOT/app/build/web/." "$DIST/web/"
 # Defensive: an older build may have left one behind.
 rm -f "$DIST/web/flutter_service_worker.js"
-
-if [ -f "$KEEP/hokm.json" ]; then cp "$KEEP/hokm.json" "$DIST/hokm.json"; fi
-if [ -d "$KEEP/data" ]; then cp -a "$KEEP/data" "$DIST/data"; fi
-rm -rf "$KEEP"
 
 cat > "$DIST/run.sh" <<'LAUNCHER'
 #!/usr/bin/env bash

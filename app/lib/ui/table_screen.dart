@@ -1010,7 +1010,10 @@ class _ChatSheetState extends State<_ChatSheet> {
     if (!mounted) return;
     if (!started) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('دسترسی به میکروفون داده نشد')),
+        const SnackBar(
+          content: Text('اجازهٔ میکروفون داده نشد؛ در مرورگر اجازه بده یا در '
+              'تنظیمات اندروید مجوز میکروفون را روشن کن'),
+        ),
       );
       return;
     }
