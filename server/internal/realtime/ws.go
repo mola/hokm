@@ -85,6 +85,7 @@ func (c *Client) readLoop(ctx context.Context) {
 			Avatar        string          `json:"avatar"`
 			Seat          int             `json:"seat"`
 			Muted         bool            `json:"muted"`
+			B             int             `json:"b"`
 			Ms            int             `json:"ms"`
 			Move          json.RawMessage `json:"move"`
 		}
@@ -109,6 +110,10 @@ func (c *Client) readLoop(ctx context.Context) {
 			c.hub.setReady(c, in.Ready)
 		case "rename":
 			c.hub.rename(c, in.Name)
+		case "swap":
+			c.hub.swapSeats(c, in.Seat, in.B)
+		case "shuffle":
+			c.hub.shuffleSeats(c)
 		case "mute":
 			c.hub.setMute(c, in.Seat, in.Muted)
 		case "voice":

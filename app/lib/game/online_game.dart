@@ -447,6 +447,16 @@ class OnlineGame extends GameController {
 
   /// Host only: fills the empty seats with bots and starts. The server refuses
   /// while another player is not ready.
+  /// Exchanges two seats (host only): seats a and a+2 form a team.
+  Future<void> swapSeats(int a, int b) async {
+    _send({'t': 'swap', 'seat': a, 'b': b});
+  }
+
+  /// Draws partners at random, host only, before the game starts.
+  Future<void> shuffleSeats() async {
+    _send({'t': 'shuffle'});
+  }
+
   /// Leaves the current table. The server frees the seat on the next frame.
   Future<void> leaveRoom() async {
     _send({'t': 'leave'});

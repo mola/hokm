@@ -387,6 +387,70 @@ func (h *Hub) setAvatar(c *Client, token string) {
 	c.sendJSON(frame{T: "avatar", Avatar: token})
 }
 
+// swapSeats exchanges two seats in a waiting room, which is how the host picks
+// partners: seats a and a+2 are one team, so swapping 1 with 2 pairs the two
+// people differently.
+func (h *Hub) swapSeats(c *Client, a, b int) {
+	t := c.currentTable()
+	if t == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if !t.waiting {
+		c.sendJSON(frame{T: "error", Code: "already_started", Msg: "بازی شروع شده است"})
+		return
+	}
+	if t.seatOf(c) != t.hostSeat {
+		c.sendJSON(frame{T: "error", Code: "not_host", Msg: "فقط میزبان چیدمان را تغییر می‌دهد"})
+		return
+	}
+	if a < 0 || a > 3 || b < 0 || b > 3 || a == b {
+		return
+	}
+	t.seats[a], t.seats[b] = t.seats[b], t.seats[a]
+	t.broadcastLobby()
+	h.log.Info("seats swapped", "table", t.id, "a", a, "b", b)
+}
+
+// shuffleSeats randomises which seat each human holds, so partners are drawn.
+func (h *Hub) shuffleSeats(c *Client) {
+	t := c.currentTable()
+	if t == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if !t.waiting || t.seatOf(c) != t.hostSeat {
+		return
+	}
+	humans := make([]*seat, 0, 4)
+	for _, s := range t.seats {
+		if s != nil && s.kind == KindHuman {
+			humans = append(humans, s)
+		}
+	}
+	if len(humans) < 2 {
+		return
+	}
+	// A little Fisher-Yates; crypto randomness is not needed for seat order.
+	for i := len(humans) - 1; i > 0; i-- {
+		j := int(time.Now().UnixNano()+int64(i)) % (i + 1)
+		humans[i], humans[j] = humans[j], humans[i]
+		time.Sleep(time.Nanosecond)
+	}
+	next := 0
+	for i := range t.seats {
+		if t.seats[i] != nil && t.seats[i].kind == KindHuman {
+			t.seats[i] = humans[next]
+			next++
+		}
+	}
+	t.broadcastLobby()
+}
+
 // ApplyAvatar updates every seat this account holds and tells those tables. The
 // profile page saves over HTTP, so without this a portrait chosen in the lobby
 // would not appear until the next join.

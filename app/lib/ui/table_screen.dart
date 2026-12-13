@@ -432,7 +432,9 @@ class _Table extends StatelessWidget {
     final named = info != null && info.kind == 'human' && info.name.isNotEmpty;
     final shown = mine
         ? '${info.name} (شما)'
-        : (named ? (takenOver ? '${info.name} (ربات)' : info.name) : label);
+        : (named
+            ? (takenOver ? '${info.name} (ربات)' : '$label · ${info.name}')
+            : label);
 
     return SeatPlate(
       name: shown,

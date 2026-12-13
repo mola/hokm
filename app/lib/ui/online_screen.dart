@@ -166,6 +166,67 @@ class _OnlineScreenState extends State<OnlineScreen> {
     );
   }
 
+  /// Exchanges two seats: seats 1↔2 change who partners whom.
+  Future<void> _swapSeats(BuildContext context) async {
+    final names = <String>[];
+    for (var i = 0; i < 4; i++) {
+      final info = _game.lobbySeats[i];
+      names.add(info == null
+          ? 'صندلی ${i + 1}'
+          : (info.name.isEmpty ? 'صندلی ${i + 1}' : info.name));
+    }
+    var a = 0;
+    var b = 1;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF2A0509),
+        title: const Text('جابه‌جایی صندلی', style: TextStyle(fontSize: 15)),
+        content: StatefulBuilder(
+          builder: (context, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final which in [0, 1])
+                DropdownButton<int>(
+                  value: which == 0 ? a : b,
+                  dropdownColor: const Color(0xFF2A0509),
+                  isExpanded: true,
+                  items: [
+                    for (var i = 0; i < 4; i++)
+                      DropdownMenuItem(value: i, child: Text(names[i])),
+                  ],
+                  onChanged: (v) => setState(() {
+                    if (v == null) return;
+                    if (which == 0) {
+                      a = v;
+                    } else {
+                      b = v;
+                    }
+                  }),
+                ),
+              const SizedBox(height: 8),
+              const Text(
+                'صندلی ۱ و ۳ یک تیم‌اند، ۲ و ۴ تیم دیگر.',
+                style: TextStyle(fontSize: 10.5, color: Colors.white38),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('انصراف'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('جابه‌جا کن'),
+          ),
+        ],
+      ),
+    );
+    if (result == true) await _game.swapSeats(a, b);
+  }
+
   /// Lets the player choose an avatar; it is stored on the account and shown
   /// on every seat they hold.
   Future<void> _pickAvatar(BuildContext context) async {
@@ -594,6 +655,30 @@ class _OnlineScreenState extends State<OnlineScreen> {
           ),
           const SizedBox(height: 12),
           for (var seat = 0; seat < 4; seat++) _seatRow(seat),
+          if (_game.isHost) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _game.shuffleSeats(),
+                    icon: const Icon(Icons.shuffle_rounded, size: 16),
+                    label: const Text('هم‌تیمی تصادفی',
+                        style: TextStyle(fontSize: 11.5)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _swapSeats(context),
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                    label: const Text('جابه‌جایی صندلی',
+                        style: TextStyle(fontSize: 11.5)),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           _roomOptions(context),
           const Spacer(),
