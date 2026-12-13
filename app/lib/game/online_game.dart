@@ -197,7 +197,8 @@ class OnlineGame extends GameController {
         await Future<void>.delayed(const Duration(milliseconds: 600));
         return connect(resume: true);
       }
-      _fail('سرور پاسخ نداد — نشانی سرور را بررسی کن');
+      _fail('سرور پاسخ نداد — نشانی سرور را بررسی کن؛ اگر VPN یا پروکسی داری، '
+          'localhost را مستثنی کن');
     } catch (e) {
       if (!resume) {
         await Future<void>.delayed(const Duration(milliseconds: 600));
