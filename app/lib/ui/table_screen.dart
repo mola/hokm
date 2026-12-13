@@ -1005,6 +1005,7 @@ class _ChatSheetState extends State<_ChatSheet> {
   }
 
   Future<void> _startVoice() async {
+    if (_voice.recording) return;
     final started = await _voice.start();
     if (!mounted) return;
     if (!started) {
@@ -1163,23 +1164,28 @@ class _ChatSheetState extends State<_ChatSheet> {
                             enabled: !_voice.recording,
                           ),
                         ),
-                        GestureDetector(
-                          // Hold to talk, release to send: the way a walkie
-                          // talkie works, and one gesture instead of two taps.
-                          onLongPressStart: _busy ? null : (_) => _startVoice(),
-                          onLongPressEnd: (_) => _finishVoice(),
-                          onLongPressCancel: _cancelVoice,
+                        // Pointer events, not long-press: a mouse release on the
+                        // web cancels a long-press gesture, which is why a hold
+                        // there did nothing.
+                        Listener(
+                          onPointerDown: (_) {
+                            if (!_busy) unawaited(_startVoice());
+                          },
+                          onPointerUp: (_) => unawaited(_finishVoice()),
+                          onPointerCancel: (_) => unawaited(_cancelVoice()),
                           child: Padding(
                             padding: const EdgeInsets.all(10),
-                            child: Icon(
-                              _voice.recording
-                                  ? Icons.fiber_manual_record_rounded
-                                  : Icons.mic_rounded,
-                              size: 24,
-                              color: _voice.recording
-                                  ? const Color(0xFFF28B82)
-                                  : gold,
-                            ),
+                            child: _voice.recording
+                                ? Text(
+                                    '● ${(_voice.elapsedMs / 1000).toStringAsFixed(1)}s',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFFF28B82),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  )
+                                : const Icon(Icons.mic_rounded,
+                                    size: 24, color: gold),
                           ),
                         ),
                         IconButton(
