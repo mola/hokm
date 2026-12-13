@@ -123,7 +123,7 @@ func (c *Config) ApplyFile(path string) error {
 	if len(f.CORSOrigins) > 0 && !envSet("HOKM_CORS_ORIGINS") {
 		c.AllowedOrigins = f.CORSOrigins
 	}
-	if f.Asanak != nil && !envSet("HOKM_ASANAK_USERNAME") {
+	if f.Asanak != nil && !envSet("HOKM_ASANAK_USERNAME") && !envSet("ASANAK_USERNAME") {
 		if f.Asanak.Username != "" {
 			c.AsanakUsername = f.Asanak.Username
 		}

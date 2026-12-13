@@ -55,6 +55,13 @@ func run() error {
 	}
 	if resolved := config.FindFile(*configPath); resolved != "" {
 		slog.Info("config file", "path", resolved)
+	} else if *configPath != "" {
+		// Explicitly pointed at a file that does not exist yet: write the
+		// default one there, so a first run leaves something to edit.
+		if err := config.WriteDefault(*configPath); err != nil {
+			return err
+		}
+		slog.Info("config file created", "path", *configPath)
 	} else if *configPath == "" {
 		// First run: leave something to edit next time.
 		if exe, err := os.Executable(); err == nil {

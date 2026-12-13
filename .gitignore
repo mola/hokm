@@ -42,3 +42,4 @@ build/
 app/android/.gradle/
 app/android/local.properties
 release/
+hokm.json

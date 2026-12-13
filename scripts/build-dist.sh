@@ -95,8 +95,12 @@ if [ -f "$HERE/VERSION" ]; then
   echo "hokm: $(grep '^version:' "$HERE/VERSION" | cut -d' ' -f2-)"
   echo "hokm: built $(grep '^built:' "$HERE/VERSION" | cut -d' ' -f2-)"
 fi
-echo "hokm: http://${HOKM_HTTP_ADDR}  (web from $HOKM_WEB_DIR)"
-exec "$HERE/server/hokm-api" "$@"
+mkdir -p "$HERE/data"
+# hokm.json beside this script holds the port, the database, the SMS account
+# and the rest; it is created on first run when it is missing.
+echo "hokm: http://${HOKM_HTTP_ADDR}  (config $HERE/hokm.json)"
+cd "$HERE"
+exec "$HERE/server/hokm-api" -config "$HERE/hokm.json" "$@"
 LAUNCHER
 chmod +x "$DIST/run.sh"
 

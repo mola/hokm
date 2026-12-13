@@ -69,15 +69,17 @@ func Load() (Config, error) {
 		ShutdownGrace:   15 * time.Second,
 		RateLimitPerMin: getint("HOKM_RATE_LIMIT_PER_MIN", 600),
 		Secret:          getenv("HOKM_SECRET", ""),
-		AsanakUsername:  getenv("HOKM_ASANAK_USERNAME", ""),
-		AsanakPassword:  getenv("HOKM_ASANAK_PASSWORD", ""),
-		AsanakSource:    getenv("HOKM_ASANAK_SOURCE", ""),
-		GoogleClientID:  getenv("HOKM_GOOGLE_CLIENT_ID", ""),
-		VoiceDir:        getenv("HOKM_VOICE_DIR", "data/voice"),
-		AvatarDir:       getenv("HOKM_AVATAR_DIR", "data/avatars"),
-		TurnSeconds:     getint("HOKM_TURN_SECONDS", 25),
-		BotFill:         getbool("HOKM_BOT_FILL", true),
-		ReconnectGrace:  getint("HOKM_RECONNECT_GRACE", 45),
+		// Both spellings work: the panel hands out ASANAK_*, while HOKM_* keeps
+		// the namespace tidy when several services share a host.
+		AsanakUsername: getenvAny("HOKM_ASANAK_USERNAME", "ASANAK_USERNAME"),
+		AsanakPassword: getenvAny("HOKM_ASANAK_PASSWORD", "ASANAK_PASSWORD"),
+		AsanakSource:   getenvAny("HOKM_ASANAK_SOURCE", "ASANAK_SOURCE"),
+		GoogleClientID: getenv("HOKM_GOOGLE_CLIENT_ID", ""),
+		VoiceDir:       getenv("HOKM_VOICE_DIR", "data/voice"),
+		AvatarDir:      getenv("HOKM_AVATAR_DIR", "data/avatars"),
+		TurnSeconds:    getint("HOKM_TURN_SECONDS", 25),
+		BotFill:        getbool("HOKM_BOT_FILL", true),
+		ReconnectGrace: getint("HOKM_RECONNECT_GRACE", 45),
 	}
 	if err := c.Validate(); err != nil {
 		return c, err
@@ -120,6 +122,16 @@ func (c Config) Validate() error {
 
 // IsProduction reports whether this is a deployed environment.
 func (c Config) IsProduction() bool { return c.Env == "prod" || c.Env == "production" }
+
+// getenvAny returns the first environment variable that is set and non-empty.
+func getenvAny(names ...string) string {
+	for _, name := range names {
+		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
 
 func getenv(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {

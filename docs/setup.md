@@ -102,3 +102,37 @@ java -version                      # 21
 
 `flutter doctor` may complain about the Android Studio plugin versions. That is
 harmless for command-line builds; it only affects the IDE plugin.
+
+## The config file
+
+`run.sh` (and `run.bat`) start the server with `-config hokm.json`. When the
+file is missing it is **written on first run**, so there is always something to
+edit; `hokm-server -print-config` prints the same defaults to stdout.
+
+```json
+{
+  "addr": "0.0.0.0:8080",
+  "dbDriver": "sqlite",
+  "dbDSN": "file:data/hokm.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)",
+  "webDir": "web",
+  "voiceDir": "data/voice",
+  "avatarDir": "data/avatars",
+  "secret": "",
+  "asanak": { "username": "", "password": "", "source": "" },
+  "timings": { "turnSeconds": 25, "botFill": true, "reconnectGraceSeconds": 45 }
+}
+```
+
+- **Network**: `addr` is the listen address (`0.0.0.0:8080` accepts every
+  interface, `127.0.0.1:8080` only this machine).
+- **Database**: `dbDriver` is `sqlite` or `postgres`, `dbDSN` the matching DSN.
+  Relative paths resolve against the folder the launcher `cd`s into.
+- **SMS login**: the `asanak` block takes the panel's own account; the environment
+  names work too, both `ASANAK_USERNAME` / `ASANAK_PASSWORD` / `ASANAK_SOURCE`
+  and the `HOKM_`-prefixed spellings. With credentials the API returns
+  `sms: true` from `/v1/auth/providers` and stops handing the code back for
+  development.
+- **Secret**: empty means one is generated once into `data/secret`; set it
+  explicitly when several servers must accept each other's sessions.
+- Values in the environment always win over the file, so a systemd unit or a
+  docker `-e` still overrides what is on disk.
