@@ -60,8 +60,10 @@ mkdir -p "$BUNDLE"
 cp -r "$ROOT/dist/web" "$BUNDLE/web"
 cp "$ROOT/dist/run.sh" "$BUNDLE/run.sh" 2>/dev/null || true
 cp "$ROOT/dist/VERSION" "$BUNDLE/VERSION" 2>/dev/null || true
-cp "$OUT/hokm-server-linux-amd64" "$BUNDLE/hokm-server"
-chmod +x "$BUNDLE/hokm-server" "$BUNDLE/run.sh" 2>/dev/null || true
+# run.sh launches server/hokm-api, so the bundle keeps that layout.
+mkdir -p "$BUNDLE/server"
+cp "$OUT/hokm-server-linux-amd64" "$BUNDLE/server/hokm-api"
+chmod +x "$BUNDLE/server/hokm-api" "$BUNDLE/run.sh" 2>/dev/null || true
 cp "$ROOT/README.md" "$BUNDLE/README.md"
 tar -C "$OUT" -czf "$OUT/hokm-web-$VERSION.tar.gz" "hokm-web-$VERSION"
 rm -rf "$BUNDLE"
