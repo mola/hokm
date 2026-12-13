@@ -73,16 +73,8 @@ class _TableScreenState extends State<TableScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // The header runs out of room on a narrow phone, so the chat has a button
-      // that is always reachable: it floats over the table itself.
-      floatingActionButton: _game is OnlineGame
-          ? FloatingActionButton.small(
-              backgroundColor: const Color(0xFF3A0A11),
-              tooltip: 'گفتگو',
-              onPressed: () => _showChat(context, _game as OnlineGame),
-              child: const Icon(Icons.chat_bubble_outline_rounded, color: gold),
-            )
-          : null,
+      // One chat entry point: the labelled pill on the felt. A floating button
+      // in the other corner made it look like two different features.
       body: Container(
         decoration: feltBackground,
         child: SafeArea(
