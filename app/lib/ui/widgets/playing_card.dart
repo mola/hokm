@@ -291,6 +291,7 @@ class AnimatedTrickCard extends StatelessWidget {
     required this.width,
     required this.from,
     this.winner = false,
+    this.slam = false,
     this.theme = classicTheme,
   });
 
@@ -298,6 +299,9 @@ class AnimatedTrickCard extends StatelessWidget {
   final double width;
   final Offset from;
   final bool winner;
+
+  /// Lands hard and from close up, with a shout attached to the play.
+  final bool slam;
   final CardThemeDef theme;
 
   @override
@@ -305,12 +309,13 @@ class AnimatedTrickCard extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       key: ValueKey('trick-$code-$width'),
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 340),
-      curve: Curves.easeOutCubic,
+      duration: Duration(milliseconds: slam ? 230 : 340),
+      curve: slam ? Curves.easeInCubic : Curves.easeOutCubic,
       builder: (context, t, child) {
         // No rotation: the card travels and lands, it does not spin. The slight
-        // overshoot is the "slap" on the table.
-        final scale = 1.12 - 0.12 * t;
+        // overshoot is the "slap" on the table; a slammed card comes down from
+        // much closer and much faster.
+        final scale = slam ? 2.1 - 1.1 * t : 1.12 - 0.12 * t;
         return Transform.translate(
           offset: from * (1 - t),
           child: Transform.scale(scale: scale, child: child),

@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../game/online_game.dart';
 import '../net/api.dart';
 import '../net/session.dart';
+import '../util/copy_text.dart';
 import 'avatars.dart';
 import 'login_screen.dart';
 import 'app_theme.dart';
@@ -623,7 +623,7 @@ class _OnlineScreenState extends State<OnlineScreen> {
                     style: TextStyle(fontSize: 11, color: Colors.white54),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  SelectableText(
                     code,
                     style: const TextStyle(
                       fontSize: 28,
@@ -880,10 +880,15 @@ class _OnlineScreenState extends State<OnlineScreen> {
   }
 
   Future<void> _copyCode(BuildContext context, String code) async {
-    await Clipboard.setData(ClipboardData(text: code));
+    final copied = await copyText(code);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('کد اتاق کپی شد'), duration: Duration(seconds: 2)),
+      SnackBar(
+        content: Text(
+          copied ? 'کد اتاق کپی شد' : 'کپی خودکار ممکن نشد؛ کد را دستی انتخاب کن',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 

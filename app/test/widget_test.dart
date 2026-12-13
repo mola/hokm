@@ -5,14 +5,36 @@ import 'package:hokm_app/ui/home_screen.dart';
 import 'package:hokm_app/ui/widgets/playing_card.dart';
 
 void main() {
-  testWidgets('home screen offers the offline game', (tester) async {
+  Future<void> showHome(WidgetTester tester, Size size) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+  }
 
+  for (final (name, size) in [
+    ('portrait', const Size(1080, 1920)),
+    ('landscape', const Size(1920, 1080)),
+  ]) {
+    testWidgets('home screen offers the game in $name', (tester) async {
+      await showHome(tester, size);
+
+      for (final label in [
+        'شروع بازی',
+        'بازی آنلاین',
+        'فروشگاه',
+        'دستاوردها و تورنمنت',
+        'دوستان',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('portrait home draws its own title', (tester) async {
+    await showHome(tester, const Size(1080, 1920));
     expect(find.text('حکم'), findsOneWidget);
-    expect(find.text('شروع بازی'), findsOneWidget);
-    expect(find.text('بازی آنلاین'), findsOneWidget);
-    expect(find.text('دستاوردها و تورنمنت'), findsOneWidget);
-    expect(find.text('دوستان'), findsOneWidget);
   });
 
   test('view parsing keeps the seat, the trick and legality', () {

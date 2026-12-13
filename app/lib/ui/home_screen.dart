@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -9,7 +10,6 @@ import '../net/api.dart';
 import '../net/session.dart';
 import 'app_theme.dart';
 import 'avatars.dart';
-import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'friends_screen.dart';
 import 'online_screen.dart';
@@ -61,7 +61,6 @@ class _RoundIcon extends StatelessWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   @override
-  @override
   void initState() {
     super.initState();
     // The account (or guest session) is what the online screens build on.
@@ -78,50 +77,43 @@ class _HomeScreenState extends State<HomeScreen> {
         final label = session.hasAccount
             ? (session.displayName ?? 'بازیکن')
             : 'ورود یا ثبت‌نام با شماره موبایل';
-        return GestureDetector(
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: session.hasAccount
-                    ? gold.withValues(alpha: 0.45)
-                    : Colors.white12,
-              ),
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
             ),
-            child: Row(
-              children: [
-                AvatarBadge(token: session.avatar, size: 42),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: session.hasAccount ? Colors.white : gold,
-                        ),
-                      ),
-                      Text(
-                        session.hasAccount
-                            ? (session.isGuest
-                                ? 'حساب مهمان — با شماره موبایل به حساب دائمی تبدیل شو'
-                                : 'دوست کد: ${session.friendCode ?? '—'}')
-                            : 'بازی با مهمان هم ممکن است؛ حساب برای نگه‌داشتن پیشرفت است',
-                        style: const TextStyle(fontSize: 10, color: Colors.white38),
-                      ),
-                    ],
-                  ),
+            borderRadius: BorderRadius.circular(14),
+            child: Ink(
+              padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: session.hasAccount
+                      ? gold.withValues(alpha: 0.45)
+                      : Colors.white24,
                 ),
-                const Icon(Icons.chevron_left_rounded, size: 18, color: Colors.white24),
-              ],
+              ),
+              child: Row(
+                children: [
+                  AvatarBadge(token: session.avatar, size: 34),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: session.hasAccount ? Colors.white : gold,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_left_rounded, size: 18, color: Colors.white24),
+                ],
+              ),
             ),
           ),
         );
@@ -129,29 +121,116 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: feltBackground,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            // A ListView, not a Column: the menـu is taller than a small phone
-            // screen and must scroll rather than overflow.
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                Row(
-                  children: [
-                    _RoundIcon(
-                      icon: Icons.person_outline_rounded,
-                      tooltip: 'پروفایل',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                            builder: (_) => const ProfileScreen()),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = Size(constraints.maxWidth, constraints.maxHeight);
+          final landscape = size.width >= size.height;
+          // The picture fills the screen and keeps its proportions, so the
+          // places where its title ends and its table begins are known shares
+          // of the fitted rectangle.
+          final artSize = landscape ? const Size(1802, 873) : const Size(403, 873);
+          final scale = math.max(
+            size.width / artSize.width,
+            size.height / artSize.height,
+          );
+          final art = Alignment.center.inscribe(artSize * scale, Offset.zero & size);
+          final inset = MediaQuery.paddingOf(context);
+          final panelTop = art.top + art.height * 0.376;
+          var panelBottom = math.min(
+            art.top + art.height * 0.802,
+            size.height - inset.bottom - 78,
+          );
+          panelBottom = math.max(panelBottom, panelTop + 150);
+          final columns = panelBottom - panelTop < 240 ? 2 : 1;
+          final fit = math.min(
+            1.0,
+            (panelBottom - panelTop - 4) / (columns == 1 ? 284.0 : 188.0),
+          );
+          final panelWidth = landscape
+              ? math.max(art.width * 500 / 1802, math.min(size.width * 0.62, 440))
+              : math.min(size.width - 32, 340);
+
+          final subtitle = Text(
+            'بازی پاسور ایرانی',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFF6E3AE),
+              shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 8)],
+            ),
+          );
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                landscape
+                    ? 'assets/images/menu_bg_landscape.jpg'
+                    : 'assets/images/menu_bg_portrait.jpg',
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+              ),
+              if (landscape)
+                Positioned(
+                  top: art.top + art.height * 0.309 - 10,
+                  left: 0,
+                  right: 0,
+                  child: subtitle,
+                )
+              else
+                Positioned(
+                  top: inset.top + 58,
+                  right: 20,
+                  width: size.width * 0.55,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(
+                        width: 44,
+                        height: 28,
+                        child: CustomPaint(painter: _CrownPainter()),
                       ),
-                    ),
-                    const SizedBox(height: 20),
+                      const Text(
+                        'حکم',
+                        style: TextStyle(
+                          fontSize: 58,
+                          height: 1.05,
+                          fontWeight: FontWeight.w700,
+                          color: gold,
+                          shadows: [
+                            Shadow(color: Color(0x99000000), blurRadius: 14),
+                            Shadow(color: Color(0x99D8B44A), blurRadius: 28),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: subtitle,
+                      ),
+                    ],
+                  ),
+                ),
+              Positioned(
+                top: inset.top + 10,
+                left: 16,
+                right: 16,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    if (landscape)
+                      _RoundIcon(
+                        icon: Icons.person_outline_rounded,
+                        tooltip: 'پروفایل',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ProfileScreen(),
+                          ),
+                        ),
+                      ),
                     _RoundIcon(
                       icon: Icons.help_outline_rounded,
                       tooltip: 'درباره',
@@ -159,80 +238,57 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                const Icon(
-                  Icons.workspace_premium_rounded,
-                  size: 34,
-                  color: gold,
-                ),
-                const Text(
-                  'حکم',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 58,
-                    fontWeight: FontWeight.w700,
-                    color: gold,
-                    height: 1.05,
-                    shadows: [
-                      Shadow(color: Color(0x66000000), blurRadius: 18),
-                      Shadow(color: Color(0x99D8B44A), blurRadius: 30),
-                    ],
+              ),
+              Positioned(
+                top: panelTop,
+                left: 0,
+                right: 0,
+                height: panelBottom - panelTop,
+                child: Center(
+                  child: SizedBox(
+                    width: panelWidth.toDouble(),
+                    child: _MenuPanel(columns: columns, fit: fit, children: [
+                      _StartButton(fit: fit, onTap: () => _pickLevel(context)),
+                      _NavTile(
+                        icon: Icons.public_rounded,
+                        label: 'بازی آنلاین',
+                        onTap: () => _playOnline(context),
+                      ),
+                      _NavTile(
+                        icon: Icons.style_rounded,
+                        label: 'فروشگاه',
+                        onTap: () => _openShop(context),
+                      ),
+                      _NavTile(
+                        icon: Icons.emoji_events_outlined,
+                        label: 'دستاوردها و تورنمنت',
+                        onTap: () => _open(context, const TournamentsScreen()),
+                      ),
+                      _NavTile(
+                        icon: Icons.groups_outlined,
+                        label: 'دوستان',
+                        onTap: () => _open(context, const FriendsScreen()),
+                      ),
+                    ]),
                   ),
                 ),
-                const Text(
-                  'بازی پاسور ایرانی',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              Positioned(
+                left: math.max(24, (size.width - 380) / 2),
+                right: math.max(24, (size.width - 380) / 2),
+                bottom: 8 + inset.bottom,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const _BuildStamp(),
+                    const SizedBox(height: 6),
+                    _accountStrip(context),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                _accountStrip(context),
-                const SizedBox(height: 20),
-                ElevatedButton.icon(
-                  onPressed: () => _pickLevel(context),
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(58),
-                    backgroundColor: const Color(0xFFD8B44A),
-                    foregroundColor: const Color(0xFF2A0509),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
-                      side: const BorderSide(color: Color(0xFFFFE9A8), width: 2),
-                    ),
-                    textStyle: const TextStyle(
-                        fontSize: 19, fontWeight: FontWeight.w700),
-                  ),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 30),
-                  label: const Text('شروع بازی'),
-                ),
-                const SizedBox(height: 12),
-                _NavTile(
-                  icon: Icons.public_rounded,
-                  label: 'بازی آنلاین',
-                  onTap: () => _playOnline(context),
-                ),
-                const SizedBox(height: 8),
-                _NavTile(
-                  icon: Icons.style_rounded,
-                  label: 'فروشگاه',
-                  onTap: () => _openShop(context),
-                ),
-                const SizedBox(height: 8),
-                _NavTile(
-                  icon: Icons.emoji_events_outlined,
-                  label: 'دستاوردها و تورنمنت',
-                  onTap: () => _open(context, const TournamentsScreen()),
-                ),
-                const SizedBox(height: 8),
-                _NavTile(
-                  icon: Icons.groups_outlined,
-                  label: 'دوستان',
-                  onTap: () => _open(context, const FriendsScreen()),
-                ),
-                const SizedBox(height: 20),
-                const _BuildStamp(),
-              ],
-            ),
-          ),
-        ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -446,6 +502,8 @@ class _BuildStampState extends State<_BuildStamp> {
   }
 }
 
+/// A secondary menu entry: dark lacquer, a gold hairline and the icon in a
+/// gold medallion at the right-hand end.
 class _NavTile extends StatelessWidget {
   const _NavTile({
     required this.icon,
@@ -459,20 +517,220 @@ class _NavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 20),
-      label: SizedBox(
-        width: double.infinity,
-        child: Text(label, textAlign: TextAlign.right, style: const TextStyle(fontSize: 14)),
-      ),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(54),
-        side: BorderSide(color: gold.withValues(alpha: 0.35)),
-        foregroundColor: Colors.white,
+    return _LacqueredTile(
+      onTap: onTap,
+      child: Row(
+        children: [
+          _Medallion(icon: icon),
+          Expanded(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFF6E3AE),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
       ),
     );
   }
+}
+
+/// The framed dark pill every secondary entry sits in.
+class _LacqueredTile extends StatelessWidget {
+  const _LacqueredTile({required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF4A141C), Color(0xFF1C0509)],
+            ),
+            border: Border.all(color: gold.withValues(alpha: 0.65)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _Medallion extends StatelessWidget {
+  const _Medallion({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 28,
+      height: 28,
+      margin: const EdgeInsets.all(6),
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: [Color(0xFFF3DC9A), Color(0xFFB98514)],
+        ),
+      ),
+      child: Icon(icon, size: 16, color: const Color(0xFF2A0509)),
+    );
+  }
+}
+
+/// The "start" button: a gold bar with a highlight running along its top.
+class _StartButton extends StatelessWidget {
+  const _StartButton({required this.fit, required this.onTap});
+
+  final double fit;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(25 * fit),
+        child: Ink(
+          height: 50 * fit,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(25 * fit),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFFFE9A8), Color(0xFFF5C542), Color(0xFFD2860F)],
+            ),
+            border: Border.all(color: const Color(0xFFFFF3CC), width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0xB3FFB300),
+                blurRadius: 24,
+                spreadRadius: 2,
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                'شروع بازی',
+                style: TextStyle(
+                  fontSize: 18 * fit,
+                  height: 1.1,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF2A0509),
+                ),
+              ),
+              SizedBox(width: 10 * fit),
+              Icon(Icons.play_arrow_rounded,
+                  size: 28 * fit, color: const Color(0xFF2A0509)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The menu column: the gold start button over a grid of dark entries.
+class _MenuPanel extends StatelessWidget {
+  const _MenuPanel({
+    required this.columns,
+    required this.fit,
+    required this.children,
+  });
+
+  final int columns;
+  final double fit;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = 16.0 * fit;
+    final gap = 8.0 * fit;
+    return LayoutBuilder(
+      builder: (context, constraints) => Container(
+        padding: EdgeInsets.all(padding),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xF2260A0E), Color(0xF50D0306)],
+          ),
+          border: Border.all(color: gold.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            children.first,
+            SizedBox(height: gap + 2 * fit),
+            Flexible(
+              child: GridView.count(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: columns,
+                mainAxisSpacing: gap,
+                crossAxisSpacing: gap,
+                childAspectRatio:
+                    (constraints.maxWidth - 2 * padding - (columns - 1) * gap) /
+                    columns /
+                    (44 * fit),
+                children: children.skip(1).toList(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A five-point crown for the portrait title; the landscape one is painted
+/// into the artwork.
+class _CrownPainter extends CustomPainter {
+  const _CrownPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = gold;
+    final path = Path()
+      ..moveTo(0, size.height * 0.78)
+      ..lineTo(size.width * 0.08, size.height * 0.3)
+      ..lineTo(size.width * 0.27, size.height * 0.55)
+      ..lineTo(size.width * 0.5, size.height * 0.12)
+      ..lineTo(size.width * 0.73, size.height * 0.55)
+      ..lineTo(size.width * 0.92, size.height * 0.3)
+      ..lineTo(size.width, size.height * 0.78)
+      ..close();
+    canvas.drawPath(path, paint);
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height * 0.8, size.width, size.height * 0.2),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CrownPainter oldDelegate) => false;
 }
 
 class _ComingSoon extends StatelessWidget {

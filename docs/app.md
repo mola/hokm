@@ -7,12 +7,15 @@ and the two decisions a reader would otherwise wonder about.
 
 | Screen | State |
 |---|---|
-| Home (`ui/home_screen.dart`) | real: offline entry, difficulty sheet, disabled tiles for online/tournament/friends |
-| Table (`ui/table_screen.dart`) | real: seats, trick, hand, trump picker, round and match overlays |
+| Home (`ui/home_screen.dart`) | real: offline entry, difficulty sheet, online, shop, tournaments, friends, account strip |
+| Table (`ui/table_screen.dart`) | real: seats by player name, trick, hand, trump picker, shouts on played cards, round and match overlays |
 | Others | not built |
 
-Home is deliberately shameless about the unfinished parts: the tiles say
-«به‌زودی» instead of pretending to work.
+Home sits on a painted banquet-hall background, `assets/images/menu_bg_*.jpg`,
+one picture for landscape and one for portrait. They are generated from the
+menu reference by `python3 scripts/menu_bg.py <reference.png>`, which erases
+the Arabic buttons baked into the picture; the Persian menu is drawn by the
+app on top of the empty column.
 
 ## How the rules engine is reached
 

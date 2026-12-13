@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hokm_app/engine/table_view.dart';
 import 'package:hokm_app/game/game_controller.dart';
+import 'package:hokm_app/ui/play_effects.dart';
 import 'package:hokm_app/ui/table_screen.dart';
 import 'package:hokm_app/ui/widgets/playing_card.dart';
 
@@ -34,13 +37,12 @@ class _Stub extends GameController {
   Future<void> newMatch() async {}
 }
 
-TableView _view({
+Map<String, dynamic> _viewJson({
   required List<Map<String, dynamic>> trick,
   Map<String, dynamic>? lastTrick,
   String phase = 'play',
   bool over = false,
-}) {
-  return TableView.fromJson({
+}) => {
     'game': 'hokm',
     'phase': phase,
     'round': 1,
@@ -61,9 +63,17 @@ TableView _view({
     'deckHash': 'ab' * 32,
     'turnSeconds': 25,
     'restCount': 0,
-    'rounds': const [],
-  });
-}
+  'rounds': const [],
+};
+
+TableView _view({
+  required List<Map<String, dynamic>> trick,
+  Map<String, dynamic>? lastTrick,
+  String phase = 'play',
+  bool over = false,
+}) => TableView.fromJson(
+      _viewJson(trick: trick, lastTrick: lastTrick, phase: phase, over: over),
+    );
 
 bool _renders(WidgetTester tester, String code) {
   return tester.any(
@@ -73,6 +83,8 @@ bool _renders(WidgetTester tester, String code) {
 
 void main() {
   _botTakeoverMain();
+  _namesMain();
+  _shoutMain();
 
   testWidgets('the completed trick stays on the table', (tester) async {
     // The engine clears the live trick as soon as it resolves. The view still
@@ -165,4 +177,98 @@ class _TakeoverStub extends _Stub {
     }
     return super.seatInfo(seat);
   }
+}
+
+/// A named table, online, where seat 0 is this device.
+class _Named extends _Stub {
+  _Named(super._view);
+
+  String? played;
+  bool online = true;
+
+  @override
+  bool get isOnline => online;
+  @override
+  SeatInfo? seatInfo(int seat) => SeatInfo(
+        seat: seat,
+        kind: 'human',
+        conn: 'online',
+        name: const ['من', 'سارا', 'رضا', 'مریم'][seat],
+        userId: seat == 0 ? 'me' : 'u$seat',
+      );
+  @override
+  Future<void> playCard(String card) async => played = card;
+}
+
+Future<void> _namedTable(WidgetTester tester, _Named game) async {
+  tester.view.devicePixelRatio = 3;
+  tester.view.physicalSize = const Size(1080, 1920);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(home: TableScreen(controller: game)));
+  await tester.pump();
+}
+
+void _namesMain() {
+  testWidgets('seats are named, not labelled by role', (tester) async {
+    await _namedTable(tester, _Named(_view(trick: const [])));
+
+    expect(find.text('سارا'), findsOneWidget);
+    expect(find.text('مریم'), findsOneWidget);
+    expect(find.textContaining('رقیب'), findsNothing);
+    expect(find.textContaining('شریک'), findsNothing);
+  });
+
+  testWidgets('whose turn it is is shown by name', (tester) async {
+    final view = TableView.fromJson(
+      Map.of(_viewJson(trick: const []))..['turn'] = 1,
+    );
+    await _namedTable(tester, _Named(view));
+
+    expect(find.text('سارا'), findsWidgets);
+    expect(find.text('شما'), findsNothing);
+  });
+
+  testWidgets('a chosen shout rides along with the next card', (tester) async {
+    final game = _Named(_view(trick: const []));
+    await _namedTable(tester, game);
+
+    const shout = PlayEffect.laugh;
+    await tester.tap(find.text(shout.caption));
+    await tester.pump();
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is PlayingCard && w.code == 'H2'));
+    await tester.pump();
+
+    expect(game.played, 'H2');
+    expect(find.text('${shout.emoji} ${shout.caption}'), findsOneWidget);
+
+    // Let the shout's own timer run out before the test ends.
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a card played without a shout stays quiet', (tester) async {
+    final game = _Named(_view(trick: const []));
+    await _namedTable(tester, game);
+
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is PlayingCard && w.code == 'H2'));
+    await tester.pump();
+
+    expect(game.played, 'H2');
+    expect(find.byType(ShoutBubble), findsNothing);
+  });
+}
+
+void _shoutMain() {
+  test('a random shout clip is never the one before it', () {
+    final random = math.Random(7);
+    var last = randomShoutClips(random);
+    for (var i = 0; i < 50; i++) {
+      final clip = randomShoutClips(random, last: last);
+      expect(shoutClips, contains(clip));
+      expect(clip, isNot(last));
+      last = clip;
+    }
+  });
 }

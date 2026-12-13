@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 import '../engine/table_view.dart';
@@ -11,6 +12,7 @@ import '../game/online_game.dart';
 import '../net/voice.dart';
 import 'avatars.dart';
 import 'app_theme.dart';
+import 'play_effects.dart';
 import 'widgets/hakem_lot_overlay.dart';
 import 'widgets/playing_card.dart';
 import 'widgets/table_chrome.dart';
@@ -41,6 +43,7 @@ class _TableScreenState extends State<TableScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _shoutPlayer.dispose();
     super.dispose();
   }
 
@@ -69,6 +72,16 @@ class _TableScreenState extends State<TableScreen> {
   /// announce while the player is reading it).
   int _seenChat = 0;
   bool _chatOpen = false;
+
+  /// The shout chosen for the next card, the card it was attached to, and
+  /// how many shouts have gone off (each one re-runs the table jolt).
+  PlayEffect? _armed;
+  String? _slamCode;
+  PlayEffect? _shout;
+  int _shouts = 0;
+  final AudioPlayer _shoutPlayer = AudioPlayer();
+  final math.Random _random = math.Random();
+  String _lastClip = '';
 
   @override
   Widget build(BuildContext context) {
@@ -124,14 +137,35 @@ class _TableScreenState extends State<TableScreen> {
                         child: Stack(
                           children: [
                             Positioned.fill(
-                              child: FeltTable(
-                                child: _Table(
-                                  view: view,
-                                  seatInfo: _game.seatInfo,
-                                  online: _game.isOnline,
-                                  theme: theme,
-                                  secondsLeft: (seat) =>
-                                      _secondsLeft(view, seat),
+                              child: TableShake(
+                                tick: _shouts,
+                                child: FeltTable(
+                                  child: _Table(
+                                    view: view,
+                                    seatInfo: _game.seatInfo,
+                                    online: _game.isOnline,
+                                    theme: theme,
+                                    secondsLeft: (seat) =>
+                                        _secondsLeft(view, seat),
+                                    slamCode: _slamCode,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Align(
+                                  alignment: const Alignment(0, 0.62),
+                                  child: AnimatedSwitcher(
+                                    duration:
+                                        const Duration(milliseconds: 180),
+                                    child: _shout == null
+                                        ? const SizedBox.shrink()
+                                        : ShoutBubble(
+                                            key: ValueKey(_shouts),
+                                            effect: _shout!,
+                                          ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -146,13 +180,7 @@ class _TableScreenState extends State<TableScreen> {
                                   child: _TurnFace(
                                     key: ValueKey(view.turn),
                                     info: _game.seatInfo(view.turn),
-                                    label: _game.isOnline
-                                        ? (view.turn == view.you
-                                            ? 'شما'
-                                            : ((view.turn + 2) % 4 == view.you
-                                                ? 'شریک'
-                                                : 'رقیب'))
-                                        : 'نوبت',
+                                    label: _turnLabel(view),
                                   ),
                                 ),
                               ),
@@ -188,7 +216,14 @@ class _TableScreenState extends State<TableScreen> {
                           ],
                         ),
                       ),
-                      _Tray(view: view, game: _game, theme: theme),
+                      _Tray(
+                        view: view,
+                        theme: theme,
+                        effect: _armed,
+                        onEffect: (effect) => setState(() => _armed = effect),
+                        onPlay: _play,
+                        onTrump: _game.chooseTrump,
+                      ),
                     ],
                   ),
                   if (_lotToShow != null)
@@ -222,6 +257,45 @@ class _TableScreenState extends State<TableScreen> {
         ),
       ),
     );
+  }
+
+  /// Whose turn it is, by name; "شما" when the clock is ours.
+  String _turnLabel(TableView view) {
+    if (view.turn == view.you) return 'شما';
+    final name = _game.seatInfo(view.turn)?.name ?? '';
+    return name.isNotEmpty ? name : 'نوبت';
+  }
+
+  /// Plays [code] with the armed shout, if any: the card slams down, the
+  /// table jolts, the shout plays and, online, the others read it in the chat.
+  Future<void> _play(String code) async {
+    final effect = _armed;
+    setState(() => _armed = null);
+    if (effect == null) {
+      await _game.playCard(code);
+      return;
+    }
+    setState(() {
+      _slamCode = code;
+      _shout = effect;
+      _shouts++;
+    });
+    _sound();
+    if (_game is OnlineGame) await (_game as OnlineGame).sendChat(effect.caption);
+    await _game.playCard(code);
+    Timer(const Duration(milliseconds: 1900), () {
+      if (mounted && _shout == effect) setState(() => _shout = null);
+    });
+  }
+
+  Future<void> _sound() async {
+    final clip = randomShoutClips(_random, last: _lastClip);
+    _lastClip = clip;
+    try {
+      await _shoutPlayer.play(AssetSource('assets/sounds/$clip.wav'));
+    } catch (_) {
+      // No audio plugin (a test run) or a busy player: the card still plays.
+    }
   }
 
   /// Every player sees an incoming line, even with the sheet closed: a small
@@ -410,6 +484,7 @@ class _Table extends StatelessWidget {
     required this.online,
     required this.theme,
     required this.secondsLeft,
+    required this.slamCode,
   });
 
   final TableView view;
@@ -417,6 +492,9 @@ class _Table extends StatelessWidget {
   final bool online;
   final CardThemeDef theme;
   final int? Function(int seat) secondsLeft;
+
+  /// The card the player just slammed down with a shout.
+  final String? slamCode;
 
   SeatPlate _plate(int seat, String label) {
     final info = seatInfo(seat);
@@ -429,12 +507,14 @@ class _Table extends StatelessWidget {
     final mine = info != null && info.kind == 'human' && info.name.isNotEmpty &&
         info.userId.isNotEmpty &&
         info.userId == (Session.instance.userId ?? '');
-    final named = info != null && info.kind == 'human' && info.name.isNotEmpty;
+    // A seat is called by who sits in it. The role ("رقیب", "شریک") only
+    // stands in where there is no name to show.
+    final name = info?.name ?? '';
     final shown = mine
-        ? '${info.name} (شما)'
-        : (named
-            ? (takenOver ? '${info.name} (ربات)' : '$label · ${info.name}')
-            : label);
+        ? '$name (شما)'
+        : name.isNotEmpty
+            ? (takenOver ? '$name (ربات)' : name)
+            : (isBotSeat ? 'ربات' : label);
 
     return SeatPlate(
       name: shown,
@@ -475,7 +555,10 @@ class _Table extends StatelessWidget {
                     child: _plate(left, 'رقیب'),
                   ),
                 ),
-                Expanded(child: _TrickBox(view: view, theme: theme)),
+                Expanded(
+                  child:
+                      _TrickBox(view: view, theme: theme, slamCode: slamCode),
+                ),
                 SizedBox(
                   width: 74,
                   child: Center(
@@ -494,10 +577,15 @@ class _Table extends StatelessWidget {
 }
 
 class _TrickBox extends StatelessWidget {
-  const _TrickBox({required this.view, required this.theme});
+  const _TrickBox({
+    required this.view,
+    required this.theme,
+    required this.slamCode,
+  });
 
   final TableView view;
   final CardThemeDef theme;
+  final String? slamCode;
 
   /// Where a seat's card flies in from, so the movement points at its owner.
   Offset _origin(int seat) {
@@ -596,6 +684,7 @@ class _TrickBox extends StatelessWidget {
       width: width,
       from: _origin(seat),
       winner: winner,
+      slam: seat == view.you && card == slamCode,
       theme: theme,
     );
   }
@@ -659,11 +748,21 @@ class _StatusLine extends StatelessWidget {
 }
 
 class _Tray extends StatelessWidget {
-  const _Tray({required this.view, required this.game, required this.theme});
+  const _Tray({
+    required this.view,
+    required this.theme,
+    required this.effect,
+    required this.onEffect,
+    required this.onPlay,
+    required this.onTrump,
+  });
 
   final TableView view;
-  final GameController game;
   final CardThemeDef theme;
+  final PlayEffect? effect;
+  final ValueChanged<PlayEffect?> onEffect;
+  final ValueChanged<String> onPlay;
+  final ValueChanged<String> onTrump;
 
   @override
   Widget build(BuildContext context) {
@@ -674,18 +773,21 @@ class _Tray extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showPicker) _TrumpPicker(onPick: game.chooseTrump),
-        if (showHand) _Hand(view: view, game: game, theme: theme),
+        if (showPicker) _TrumpPicker(onPick: onTrump),
+        // A shout is offered when there is a card to attach one to.
+        if (showHand && view.isMyTurn)
+          EffectBar(selected: effect, onPick: onEffect),
+        if (showHand) _Hand(view: view, onPlay: onPlay, theme: theme),
       ],
     );
   }
 }
 
 class _Hand extends StatelessWidget {
-  const _Hand({required this.view, required this.game, required this.theme});
+  const _Hand({required this.view, required this.onPlay, required this.theme});
 
   final TableView view;
-  final GameController game;
+  final ValueChanged<String> onPlay;
   final CardThemeDef theme;
 
   @override
@@ -715,7 +817,7 @@ class _Hand extends StatelessWidget {
                 dimmed: myTurn && !isLegal,
                 highlighted: isLegal,
                 theme: theme,
-                onTap: isLegal ? () => game.playCard(code) : null,
+                onTap: isLegal ? () => onPlay(code) : null,
               );
             },
           );
@@ -1013,8 +1115,8 @@ class _ChatSheetState extends State<_ChatSheet> {
     if (!started) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('اجازهٔ میکروفون داده نشد؛ در مرورگر اجازه بده یا در '
-              'تنظیمات اندروید مجوز میکروفون را روشن کن'),
+          content: Text('ضبط صدا شروع نشد؛ در مرورگر اجازهٔ میکروفون را بده، '
+              'یا در تنظیمات اندروید مجوز میکروفون را روشن کن'),
         ),
       );
       return;

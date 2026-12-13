@@ -29,6 +29,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/avatars/
+    - assets/images/
+    - assets/sounds/
   fonts:
     - family: Vazirmatn
       fonts:

@@ -24,6 +24,7 @@ class VoiceMessenger {
 
   String? _path;
   DateTime? _startedAt;
+  bool _webm = false;
 
   bool get recording => _startedAt != null;
 
@@ -41,24 +42,21 @@ class VoiceMessenger {
     // that gesture: let it run and treat a rejection as "no permission".
     if (!kIsWeb && !await _recorder.hasPermission()) return false;
 
+    final encoder = await _encoder();
+    final config = RecordConfig(encoder: encoder, bitRate: 64000);
     try {
       if (kIsWeb) {
         // The browser records to a blob and returns its URL from stop().
         // The path is ignored by the web implementation, but the API requires
         // one; stop() still hands back a blob URL.
-        await _recorder.start(
-          const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000),
-          path: 'hokm-clip.m4a',
-        );
+        await _recorder.start(config, path: 'hokm-clip.webm');
         _path = null;
+        _webm = encoder == AudioEncoder.opus;
       } else {
         final dir = await getTemporaryDirectory();
         final path =
             '${dir.path}/hokm-${DateTime.now().millisecondsSinceEpoch}.m4a';
-        await _recorder.start(
-          const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000),
-          path: path,
-        );
+        await _recorder.start(config, path: path);
         _path = path;
       }
     } catch (_) {
@@ -66,6 +64,16 @@ class VoiceMessenger {
     }
     _startedAt = DateTime.now();
     return true;
+  }
+
+  /// Firefox cannot encode AAC, which is what the apps record with. On the
+  /// web the clip is Opus in WebM where the browser can make one; AAC is
+  /// the fallback for a browser that records it.
+  Future<AudioEncoder> _encoder() async {
+    if (kIsWeb && await _recorder.isEncoderSupported(AudioEncoder.opus)) {
+      return AudioEncoder.opus;
+    }
+    return AudioEncoder.aacLc;
   }
 
   /// Stops recording and uploads. Returns the clip id and length, or null when
@@ -93,8 +101,8 @@ class VoiceMessenger {
       request.files.add(http.MultipartFile.fromBytes(
         'audio',
         bytes,
-        filename: 'clip.mp4',
-        contentType: MediaType('audio', 'mp4'),
+        filename: _webm ? 'clip.webm' : 'clip.mp4',
+        contentType: _webm ? MediaType('audio', 'webm') : MediaType('audio', 'mp4'),
       ));
     } else {
       filePath = stopped ?? _path;

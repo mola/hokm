@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../net/api_client.dart';
+import '../util/copy_text.dart';
 import 'app_theme.dart';
 
 /// Friends: your code, adding by code, and the requests waiting on you.
@@ -169,8 +169,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
   Widget _myCode(String code) {
     return GestureDetector(
       onTap: () async {
-        await Clipboard.setData(ClipboardData(text: code));
-        if (mounted) _toast('کد دوستی کپی شد');
+        final copied = await copyText(code);
+        if (mounted) {
+          _toast(copied ? 'کد دوستی کپی شد' : 'کپی خودکار ممکن نشد؛ کد را دستی انتخاب کن');
+        }
       },
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
