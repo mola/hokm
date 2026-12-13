@@ -2,6 +2,8 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'device.dart';
+
 import 'dart:convert';
 
 import 'api.dart';
@@ -64,6 +66,12 @@ class Profile {
             body: '{"name":${jsonEncode(trimmed)}}',
           )
           .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 401) {
+        // The stored token outlived the server's secret: renew and retry once.
+        final renewed = await _renew();
+        if (renewed) return saveName(name);
+        return 'نشست منقضی شده؛ دوباره وارد شو';
+      }
       if (res.statusCode == 200) {
         await Session.instance.rename(trimmed);
         return null;
@@ -75,6 +83,26 @@ class Profile {
       };
     } catch (_) {
       return 'اتصال برقرار نشد';
+    }
+  }
+
+  /// Replaces the session with a fresh guest one; the account keeps its name and
+  /// friends because the identity is the device, not the token.
+  Future<bool> _renew() async {
+    try {
+      await Session.instance.clear();
+      final base = await resolveApiBase();
+      final res = await http
+          .post(
+            Uri.parse('$base/v1/realtime/handshake'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'deviceId': await deviceId()}),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return false;
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

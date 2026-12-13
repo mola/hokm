@@ -105,6 +105,7 @@ func (d Deps) handshakeHandler(w http.ResponseWriter, r *http.Request) {
 		"accessToken": d.Signer.Sign(user.ID, realtime.TokenAccess, 24*time.Hour, ""),
 		"url":         scheme + "://" + r.Host + "/v1/ws",
 		"ticket":      d.Signer.Sign(user.ID, realtime.TokenTicket, 30*time.Second, ""),
+		"isGuest":     user.IsGuest,
 		"expiresIn":   86400,
 	})
 }

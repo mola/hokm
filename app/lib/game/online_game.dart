@@ -246,6 +246,19 @@ class OnlineGame extends GameController {
       throw StateError('handshake failed (${res.statusCode})');
     }
     final body = jsonDecode(res.body) as Map;
+    // A guest session is a real account: keep its token so the profile, chat
+    // and voice calls after this point are authenticated too.
+    final access = body['accessToken'] as String?;
+    if (access != null && Session.instance.token == null) {
+      await Session.instance.save(
+        accessToken: access,
+        id: body['userId'] as String? ?? '',
+        name: body['displayName'] as String? ?? 'بازیکن',
+        code: body['friendCode'] as String? ?? '',
+        guest: body['isGuest'] as bool? ?? true,
+        avatarToken: body['avatar'] as String?,
+      );
+    }
     return '${body['url']}?ticket=${body['ticket']}';
   }
 
@@ -273,6 +286,19 @@ class OnlineGame extends GameController {
       throw StateError('ticket request failed (${res.statusCode})');
     }
     final body = jsonDecode(res.body) as Map;
+    // A guest session is a real account: keep its token so the profile, chat
+    // and voice calls after this point are authenticated too.
+    final access = body['accessToken'] as String?;
+    if (access != null && Session.instance.token == null) {
+      await Session.instance.save(
+        accessToken: access,
+        id: body['userId'] as String? ?? '',
+        name: body['displayName'] as String? ?? 'بازیکن',
+        code: body['friendCode'] as String? ?? '',
+        guest: body['isGuest'] as bool? ?? true,
+        avatarToken: body['avatar'] as String?,
+      );
+    }
     return '${body['url']}?ticket=${body['ticket']}';
   }
 
