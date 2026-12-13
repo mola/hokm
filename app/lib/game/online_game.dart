@@ -431,6 +431,7 @@ class OnlineGame extends GameController {
 
   /// Opens a private room and returns its code through [roomCode].
   Future<void> createRoom({String password = ''}) async {
+    await leaveRoom();
     _error = null;
     _send({'t': 'create', 'level': level, 'password': password.trim()});
   }
@@ -446,6 +447,14 @@ class OnlineGame extends GameController {
 
   /// Host only: fills the empty seats with bots and starts. The server refuses
   /// while another player is not ready.
+  /// Leaves the current table. The server frees the seat on the next frame.
+  Future<void> leaveRoom() async {
+    _send({'t': 'leave'});
+    _seats.clear();
+    _phase = OnlinePhase.idle;
+    notifyListeners();
+  }
+
   Future<void> startRoom({bool force = false}) async {
     _send({'t': 'start', 'force': force});
   }

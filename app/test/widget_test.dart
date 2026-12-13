@@ -9,9 +9,9 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
 
     expect(find.text('حکم'), findsOneWidget);
-    expect(find.text('بازی آفلاین با ربات'), findsOneWidget);
+    expect(find.text('شروع بازی'), findsOneWidget);
     expect(find.text('بازی آنلاین'), findsOneWidget);
-    expect(find.text('تورنمنت و تقویم'), findsOneWidget);
+    expect(find.text('دستاوردها و تورنمنت'), findsOneWidget);
     expect(find.text('دوستان'), findsOneWidget);
   });
 

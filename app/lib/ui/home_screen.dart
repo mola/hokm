@@ -2,13 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 
-import '../game/card_theme.dart';
 import '../game/offline_game.dart';
 import '../net/api.dart';
-import '../net/profile.dart';
 import '../net/session.dart';
 import 'app_theme.dart';
 import 'avatars.dart';
@@ -25,6 +22,41 @@ class HomeScreen extends StatefulWidget {
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
+}
+
+/// The small round buttons in the corners of the title screen.
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip ?? '',
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 38,
+          height: 38,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.black.withValues(alpha: 0.35),
+            border: Border.all(color: gold.withValues(alpha: 0.55)),
+          ),
+          child: Icon(icon, size: 19, color: gold),
+        ),
+      ),
+    );
+  }
 }
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -104,59 +136,125 @@ class _HomeScreenState extends State<HomeScreen> {
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            // A ListView, not a Column: the menـu is taller than a small phone
+            // screen and must scroll rather than overflow.
+            child: ListView(
+              padding: EdgeInsets.zero,
               children: [
-                const SizedBox(height: 28),
+                Row(
+                  children: [
+                    _RoundIcon(
+                      icon: Icons.person_outline_rounded,
+                      tooltip: 'پروفایل',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => const ProfileScreen()),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _RoundIcon(
+                      icon: Icons.help_outline_rounded,
+                      tooltip: 'درباره',
+                      onTap: () => _about(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Icon(
+                  Icons.workspace_premium_rounded,
+                  size: 34,
+                  color: gold,
+                ),
                 const Text(
                   'حکم',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 46,
+                    fontSize: 58,
                     fontWeight: FontWeight.w700,
                     color: gold,
-                    height: 1.1,
+                    height: 1.05,
+                    shadows: [
+                      Shadow(color: Color(0x66000000), blurRadius: 18),
+                      Shadow(color: Color(0x99D8B44A), blurRadius: 30),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
                 const Text(
                   'بازی پاسور ایرانی',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white60, fontSize: 14),
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 _accountStrip(context),
-                const Spacer(),
+                const SizedBox(height: 20),
                 ElevatedButton.icon(
                   onPressed: () => _pickLevel(context),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 26),
-                  label: const Text('بازی آفلاین با ربات'),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(58),
+                    backgroundColor: const Color(0xFFD8B44A),
+                    foregroundColor: const Color(0xFF2A0509),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                      side: const BorderSide(color: Color(0xFFFFE9A8), width: 2),
+                    ),
+                    textStyle: const TextStyle(
+                        fontSize: 19, fontWeight: FontWeight.w700),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 30),
+                  label: const Text('شروع بازی'),
                 ),
                 const SizedBox(height: 12),
-                _OnlineTile(onTap: () => _playOnline(context)),
-                const SizedBox(height: 10),
-                _ShopTile(
-                  themeName: ThemeStore.instance.theme.name,
+                _NavTile(
+                  icon: Icons.public_rounded,
+                  label: 'بازی آنلاین',
+                  onTap: () => _playOnline(context),
+                ),
+                const SizedBox(height: 8),
+                _NavTile(
+                  icon: Icons.style_rounded,
+                  label: 'فروشگاه',
                   onTap: () => _openShop(context),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _NavTile(
                   icon: Icons.emoji_events_outlined,
-                  label: 'تورنمنت و تقویم',
+                  label: 'دستاوردها و تورنمنت',
                   onTap: () => _open(context, const TournamentsScreen()),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _NavTile(
                   icon: Icons.groups_outlined,
                   label: 'دوستان',
                   onTap: () => _open(context, const FriendsScreen()),
                 ),
-                const Spacer(),
+                const SizedBox(height: 20),
                 const _BuildStamp(),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  void _about(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF2A0509),
+        title: const Text('حکم', style: TextStyle(fontSize: 16)),
+        content: const Text(
+          'پاسور ایرانی برای چهار نفر در دو تیم. حکم را حاکم انتخاب می‌کند و '
+          'دست‌ها تا رسیدن به امتیاز بازی ادامه دارد.\n\n'
+          'بازی با ربات، بازی آنلاین با دوستان و فروشگاه دست‌ها.',
+          style: TextStyle(fontSize: 12.5, height: 1.9),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('باشه'),
+          ),
+        ],
       ),
     );
   }

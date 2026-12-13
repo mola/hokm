@@ -144,6 +144,18 @@ class _OnlineScreenState extends State<OnlineScreen> {
             onTap: () => _joinWithCode(context),
           ),
           const Spacer(),
+          if (_game.phase == OnlinePhase.lobby)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: TextButton.icon(
+                onPressed: () async {
+                  await _game.leaveRoom();
+                  await _game.createRoom();
+                },
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+                label: const Text('اتاق تازه', style: TextStyle(fontSize: 12)),
+              ),
+            ),
           Text(
             'سرور: ${_game.baseUrl}',
             textDirection: TextDirection.ltr,
