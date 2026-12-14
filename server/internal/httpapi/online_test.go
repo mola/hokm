@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,9 +28,10 @@ func silentLogger() *slog.Logger {
 }
 
 type wsClient struct {
-	t    *testing.T
-	conn *websocket.Conn
-	in   chan map[string]any
+	token string
+	t     *testing.T
+	conn  *websocket.Conn
+	in    chan map[string]any
 }
 
 // newWSClient starts the reader goroutine. Reads must never be cancelled with a
@@ -149,7 +151,9 @@ func dial(t *testing.T, base, device string) *wsClient {
 		}
 		t.Fatalf("dial %q: %v (status %d, body %q)", ticket.URL, err, status, body)
 	}
-	return newWSClient(t, conn)
+	c := newWSClient(t, conn)
+	c.token = guest.AccessToken
+	return c
 }
 
 func newOnlineServer(t *testing.T) (*httptest.Server, *realtime.Hub) {
@@ -876,28 +880,10 @@ func TestVoiceClipIsStoredAndRelayed(t *testing.T) {
 	defer host.conn.Close(websocket.StatusNormalClosure, "")
 	defer guest.conn.Close(websocket.StatusNormalClosure, "")
 
-	clip := append([]byte{0, 0, 0, 0x20, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '}, make([]byte, 600)...)
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, err := mw.CreateFormFile("audio", "clip.m4a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	part.Write(clip)
-	mw.Close()
-
-	req, _ := http.NewRequest("POST", srv.URL+"/v1/voice", &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	var out map[string]any
-	json.NewDecoder(res.Body).Decode(&out)
+	status, out := uploadClip(t, srv, host.token)
 	id, _ := out["id"].(string)
-	if res.StatusCode != 200 || len(id) != 24 {
-		t.Fatalf("upload status %d: %v", res.StatusCode, out)
+	if status != 200 || len(id) != 24 {
+		t.Fatalf("upload status %d: %v", status, out)
 	}
 
 	host.send(map[string]any{"t": "voice", "text": id, "ms": 2400})
@@ -1008,4 +994,270 @@ func TestSeatAvatarComesFromTheAccount(t *testing.T) {
 		}
 	}
 	t.Fatal("the seat never picked up the account avatar")
+}
+
+func TestLiveAudioRelay(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			srv, _ := newOnlineServer(t)
+			host := dial(t, srv.URL, "audio-host")
+			defer host.conn.Close(websocket.StatusNormalClosure, "")
+			guest := dial(t, srv.URL, "audio-guest")
+			defer guest.conn.Close(websocket.StatusNormalClosure, "")
+			create := map[string]any{"t": "create", "voice_locked": true}
+			if !enabled {
+				create["live_audio"] = true
+			}
+			host.send(create)
+			room := host.waitFor("room", 3*time.Second)
+			if room["live_audio"] != !enabled {
+				t.Fatalf("creation flag: %v", room)
+			}
+			guest.send(map[string]any{"t": "join", "code": room["roomCode"]})
+			joined := guest.waitFor("room", 3*time.Second)
+			guest.waitFor("lobby", 3*time.Second)
+			host.send(map[string]any{"t": "options", "live_audio": enabled})
+			host.send(map[string]any{"t": "options", "turnSeconds": 30})
+			for range 2 {
+				if f := guest.waitFor("lobby", 3*time.Second); f["live_audio"] != enabled || f["voice_locked"] != true {
+					t.Fatalf("lobby flags: %v", f)
+				}
+			}
+			chunk := base64.StdEncoding.EncodeToString(make([]byte, 3200))
+			send := func(text string) {
+				guest.send(map[string]any{"t": "live_audio", "seat": 0, "text": text})
+			}
+			send(chunk)
+			guest.send(map[string]any{"t": "ping"})
+			guest.waitFor("pong", 3*time.Second)
+			host.send(map[string]any{"t": "start", "force": true})
+			for _, c := range []*wsClient{host, guest} {
+				if f := c.waitFor("state", 3*time.Second); f["live_audio"] != enabled {
+					t.Fatalf("state flag: %v", f)
+				}
+			}
+			send(strings.Repeat("!", len(chunk)))
+			send(base64.StdEncoding.EncodeToString(make([]byte, 3201)))
+			send(base64.StdEncoding.EncodeToString(make([]byte, 3198)))
+			for range 4 {
+				send(chunk)
+			}
+			guest.send(map[string]any{"t": "chat", "text": "done"})
+			check := func(c *wsClient, want int) {
+				t.Helper()
+				for {
+					f := c.read(3 * time.Second)
+					switch f["t"] {
+					case "live_audio":
+						if want == 0 || f["text"] != chunk || f["seat"] != joined["seat"] {
+							t.Fatalf("unexpected audio from seat %v", f["seat"])
+						}
+						want--
+					case "chat":
+						if want != 0 {
+							t.Fatal("missing audio")
+						}
+						return
+					case nil:
+						t.Fatal("missing chat marker")
+					}
+				}
+			}
+			check(guest, 0)
+			if !enabled {
+				check(host, 0)
+				return
+			}
+			check(host, 3)
+			host.send(map[string]any{"t": "mute", "seat": joined["seat"], "muted": true})
+			guest.waitFor("state", 3*time.Second)
+			time.Sleep(110 * time.Millisecond)
+			send(chunk)
+			guest.send(map[string]any{"t": "chat", "text": "muted"})
+			if f := guest.waitFor("error", 3*time.Second); f["code"] != "muted" {
+				t.Fatalf("mute not applied: %v", f)
+			}
+			host.send(map[string]any{"t": "chat", "text": "done"})
+			check(host, 0)
+		})
+	}
+}
+
+func TestRoomChannelLockOptions(t *testing.T) {
+	srv, _ := newOnlineServer(t)
+	host, guest, _, _ := startTwoHumanRoomWithGuestUnready(t, srv)
+	defer host.conn.Close(websocket.StatusNormalClosure, "")
+	defer guest.conn.Close(websocket.StatusNormalClosure, "")
+	check := func(kind string, chat, voice bool) {
+		t.Helper()
+		for _, c := range []*wsClient{host, guest} {
+			f := c.waitFor(kind, 3*time.Second)
+			if f["chat_locked"] != chat || f["voice_locked"] != voice {
+				t.Fatalf("expected chat=%t voice=%t on %s: %v", chat, voice, kind, f)
+			}
+		}
+	}
+	check("lobby", false, false)
+	guest.send(map[string]any{"t": "options", "voice_locked": true})
+	if f := guest.waitFor("error", 3*time.Second); f["code"] != "not_host" {
+		t.Fatalf("guest options: %v", f)
+	}
+	host.send(map[string]any{"t": "options", "chat_locked": true})
+	check("lobby", true, false)
+	host.send(map[string]any{"t": "options", "voice_locked": true})
+	check("lobby", true, true)
+	host.send(map[string]any{"t": "options", "turnSeconds": 30})
+	check("lobby", true, true)
+	for _, kind := range []string{"chat", "voice"} {
+		guest.send(map[string]any{"t": kind, "text": strings.Repeat("a", 24), "ms": 1000})
+		if f := guest.waitFor("error", 3*time.Second); f["code"] != kind+"_locked" {
+			t.Fatalf("locked %s: %v", kind, f)
+		}
+	}
+	if status, _ := uploadClip(t, srv, guest.token); status != http.StatusForbidden {
+		t.Fatalf("locked upload: %d", status)
+	}
+	host.send(map[string]any{"t": "options", "chat_locked": false})
+	check("lobby", false, true)
+	guest.send(map[string]any{"t": "chat", "text": "hello"})
+	if f := host.waitFor("chat", 3*time.Second); f["text"] != "hello" {
+		t.Fatalf("unlocked chat: %v", f)
+	}
+	host.send(map[string]any{"t": "options", "voice_locked": false, "chat_locked": true})
+	check("lobby", true, false)
+	if status, _ := uploadClip(t, srv, guest.token); status != http.StatusOK {
+		t.Fatalf("unlocked upload: %d", status)
+	}
+	host.send(map[string]any{"t": "start", "force": true})
+	check("state", true, false)
+	host.send(map[string]any{"t": "options", "chat_locked": false})
+	if f := host.waitFor("error", 3*time.Second); f["code"] != "already_started" {
+		t.Fatalf("options after start: %v", f)
+	}
+	guest.send(map[string]any{"t": "chat", "text": "blocked"})
+	if f := guest.waitFor("error", 3*time.Second); f["code"] != "chat_locked" {
+		t.Fatalf("chat after start: %v", f)
+	}
+}
+
+func TestRoomChannelLocks(t *testing.T) {
+	for _, tc := range []struct{ chat, voice bool }{{true, false}, {false, true}, {true, true}, {false, false}} {
+		t.Run(fmt.Sprintf("chat=%t/voice=%t", tc.chat, tc.voice), func(t *testing.T) {
+			srv, _ := newOnlineServer(t)
+			host := dial(t, srv.URL, "locks-host")
+			defer host.conn.Close(websocket.StatusNormalClosure, "")
+			guest := dial(t, srv.URL, "locks-guest")
+			defer guest.conn.Close(websocket.StatusNormalClosure, "")
+			check := func(c *wsClient, kind string) map[string]any {
+				t.Helper()
+				f := c.waitFor(kind, 3*time.Second)
+				if f["chat_locked"] != tc.chat || f["voice_locked"] != tc.voice {
+					t.Fatalf("wrong locks on %s: %v", kind, f)
+				}
+				return f
+			}
+			host.send(map[string]any{"t": "create", "chat_locked": tc.chat, "voice_locked": tc.voice})
+			room := check(host, "room")
+			guest.send(map[string]any{"t": "join", "code": room["roomCode"]})
+			check(guest, "room")
+			check(guest, "lobby")
+			host.send(map[string]any{"t": "start", "force": true})
+			check(host, "state")
+			check(guest, "state")
+			send := func(from, to *wsClient, kind, text string, locked bool) {
+				t.Helper()
+				from.send(map[string]any{"t": kind, "text": text, "ms": 1000})
+				if locked {
+					if f := from.waitFor("error", 3*time.Second); f["code"] != kind+"_locked" {
+						t.Fatalf("expected %s rejection: %v", kind, f)
+					}
+				} else if f := to.waitFor(kind, 3*time.Second); f["text"] != text {
+					t.Fatalf("expected %s relay: %v", kind, f)
+				}
+			}
+			send(host, guest, "chat", "hello", tc.chat)
+			send(guest, host, "voice", strings.Repeat("a", 24), tc.voice)
+			status, out := uploadClip(t, srv, guest.token)
+			if tc.voice {
+				if status != http.StatusForbidden || out["code"] != "voice_locked" {
+					t.Fatalf("locked upload: %d %v", status, out)
+				}
+			} else if status != http.StatusOK {
+				t.Fatalf("open upload: %d %v", status, out)
+			}
+		})
+	}
+}
+
+func uploadClip(t *testing.T, srv *httptest.Server, token string) (int, map[string]any) {
+	t.Helper()
+	clip := append([]byte{0, 0, 0, 0x20, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '}, make([]byte, 600)...)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("audio", "clip.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part.Write(clip)
+	mw.Close()
+
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/voice", &body)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, out
+}
+
+func TestVoiceUploadRequiresSeatedUser(t *testing.T) {
+	srv, _ := newOnlineServer(t)
+	if status, _ := uploadClip(t, srv, ""); status != http.StatusUnauthorized {
+		t.Fatalf("anonymous upload: %d", status)
+	}
+	c := dial(t, srv.URL, "unseated-guest")
+	defer c.conn.Close(websocket.StatusNormalClosure, "")
+	if status, _ := uploadClip(t, srv, c.token); status != http.StatusForbidden {
+		t.Fatalf("unseated upload: %d", status)
+	}
+}
+
+func TestHostFollowsSeatChanges(t *testing.T) {
+	srv, _ := newOnlineServer(t)
+	host, guest, guestSeat, _ := startTwoHumanRoomWithGuestUnready(t, srv)
+	defer host.conn.Close(websocket.StatusNormalClosure, "")
+	defer guest.conn.Close(websocket.StatusNormalClosure, "")
+	host.waitFor("lobby", 3*time.Second)
+	guest.waitFor("lobby", 3*time.Second)
+	check := func(kind string) int {
+		t.Helper()
+		h := host.waitFor(kind, 3*time.Second)
+		g := guest.waitFor(kind, 3*time.Second)
+		if h["host"] != true || h["hostSeat"] != h["you"] || g["hostSeat"] != h["you"] || g["you"] == h["you"] || g["host"] == true {
+			t.Fatalf("host changed on %s: host=%v guest=%v", kind, h, g)
+		}
+		return int(h["you"].(float64))
+	}
+	host.send(map[string]any{"t": "swap", "seat": 0, "b": guestSeat})
+	if got := check("lobby"); got != guestSeat {
+		t.Fatalf("host moved to %d, want %d", got, guestSeat)
+	}
+	guest.send(map[string]any{"t": "start", "force": true})
+	if f := guest.waitFor("error", 3*time.Second); f["code"] != "not_host" {
+		t.Fatalf("guest gained host permissions: %v", f)
+	}
+	host.send(map[string]any{"t": "shuffle"})
+	seat := check("lobby")
+	host.send(map[string]any{"t": "start", "force": true})
+	if got := check("state"); got != seat {
+		t.Fatalf("host moved on start: %d, want %d", got, seat)
+	}
 }

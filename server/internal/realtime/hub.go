@@ -27,6 +27,7 @@ type Hub struct {
 	log    *slog.Logger
 
 	mu      sync.Mutex
+	clients map[*Client]struct{}
 	tables  map[string]*Table
 	rooms   map[string]*Table // by join code
 	waiting []*Client
@@ -61,6 +62,7 @@ func NewHub(signer *Signer, logger *slog.Logger) *Hub {
 	h := &Hub{
 		signer:         signer,
 		log:            logger,
+		clients:        make(map[*Client]struct{}),
 		tables:         make(map[string]*Table),
 		rooms:          make(map[string]*Table),
 		BotFillAfter:   15 * time.Second,
@@ -150,6 +152,13 @@ func (h *Hub) tryMatchLocked() {
 	}
 }
 
+func (h *Hub) humanSeat(c *Client) *seat {
+	return &seat{
+		kind: KindHuman, client: c, conn: ConnOnline,
+		name: h.displayName(c.id), userID: c.id, avatar: h.avatarOf(c.id),
+	}
+}
+
 // startTableLocked opens a table for the given humans and fills the rest with
 // bots. Callers hold h.mu.
 func (h *Hub) startTableLocked(clients []*Client) {
@@ -160,7 +169,7 @@ func (h *Hub) startTableLocked(clients []*Client) {
 	t := newTable(h, newTableID(), h.TurnTime, h.BotDelay, h.RoundDelay, h.TrickDelay, level)
 	for i, c := range clients {
 		c.clearQueue()
-		t.assignSeat(i, &seat{kind: KindHuman, client: c, conn: ConnOnline})
+		t.assignSeat(i, h.humanSeat(c))
 		c.attach(t, i)
 	}
 	for i := len(clients); i < 4; i++ {
@@ -212,6 +221,7 @@ func (h *Hub) dropTable(id string) {
 // gets their seat back without the client having to know the table id.
 func (h *Hub) resumeOnConnect(c *Client) {
 	h.mu.Lock()
+	h.clients[c] = struct{}{}
 	tables := make([]*Table, 0, len(h.tables))
 	for _, t := range h.tables {
 		tables = append(tables, t)
@@ -222,7 +232,53 @@ func (h *Hub) resumeOnConnect(c *Client) {
 	}
 }
 
+func (h *Hub) relay(cmd tcmd) {
+	h.mu.Lock()
+	t := cmd.client.currentTable()
+	if t == nil {
+		h.mu.Unlock()
+		cmd.client.sendJSON(frame{T: "error", Code: "no_table", Msg: "join a table first"})
+		return
+	}
+	if cmd.kind == "live_audio" && (!t.started || !t.locks.LiveAudio) {
+		h.mu.Unlock()
+		return
+	}
+	if !t.waiting {
+		h.mu.Unlock()
+		t.push(cmd)
+		return
+	}
+	defer h.mu.Unlock()
+	if cmd.kind == "chat" {
+		t.onChat(cmd)
+	} else {
+		t.onVoice(cmd)
+	}
+}
+
+func (h *Hub) CanUploadVoice(userID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	seated := false
+	for c := range h.clients {
+		if c.id != userID {
+			continue
+		}
+		if t := c.currentTable(); t != nil {
+			if t.locks.VoiceLocked {
+				return false
+			}
+			seated = true
+		}
+	}
+	return seated
+}
+
 func (h *Hub) onClose(c *Client) {
+	h.mu.Lock()
+	delete(h.clients, c)
+	h.mu.Unlock()
 	h.dequeue(c)
 
 	t := c.currentTable()
@@ -410,6 +466,7 @@ func (h *Hub) swapSeats(c *Client, a, b int) {
 		return
 	}
 	t.seats[a], t.seats[b] = t.seats[b], t.seats[a]
+	t.hostSeat = t.seatOf(c)
 	t.broadcastLobby()
 	h.log.Info("seats swapped", "table", t.id, "a", a, "b", b)
 }
@@ -448,6 +505,7 @@ func (h *Hub) shuffleSeats(c *Client) {
 			next++
 		}
 	}
+	t.hostSeat = t.seatOf(c)
 	t.broadcastLobby()
 }
 
@@ -486,8 +544,16 @@ func (h *Hub) setMute(c *Client, seat int, muted bool) {
 	}
 
 	h.mu.Lock()
+	if !t.waiting {
+		h.mu.Unlock()
+		t.push(tcmd{kind: "mute", client: c, seat: seat, muted: muted})
+		return
+	}
 	defer h.mu.Unlock()
+	t.setMute(c, seat, muted)
+}
 
+func (t *Table) setMute(c *Client, seat int, muted bool) {
 	if t.seatOf(c) != t.hostSeat {
 		c.sendJSON(frame{T: "error", Code: "not_host", Msg: "فقط میزبان صدا را می‌بندد"})
 		return
@@ -501,12 +567,30 @@ func (h *Hub) setMute(c *Client, seat int, muted bool) {
 	} else {
 		t.broadcast(nil)
 	}
-	h.log.Info("mute", "table", t.id, "seat", seat, "muted", muted)
+	t.log.Info("mute", "table", t.id, "seat", seat, "muted", muted)
+}
+
+type roomLockOptions struct {
+	ChatLocked  *bool `json:"chat_locked"`
+	VoiceLocked *bool `json:"voice_locked"`
+	LiveAudio   *bool `json:"live_audio"`
+}
+
+func (locks *roomLocks) apply(options roomLockOptions) {
+	if options.ChatLocked != nil {
+		locks.ChatLocked = *options.ChatLocked
+	}
+	if options.VoiceLocked != nil {
+		locks.VoiceLocked = *options.VoiceLocked
+	}
+	if options.LiveAudio != nil {
+		locks.LiveAudio = *options.LiveAudio
+	}
 }
 
 // setOptions lets the host change the table while it waits: the thinking clock,
 // the password, where the match ends, and how strong the bots are.
-func (h *Hub) setOptions(c *Client, turnSeconds, targets, botLevel int, password *string) {
+func (h *Hub) setOptions(c *Client, turnSeconds, targets, botLevel int, password *string, locks roomLockOptions) {
 	t := c.currentTable()
 	if t == nil {
 		return
@@ -540,6 +624,7 @@ func (h *Hub) setOptions(c *Client, turnSeconds, targets, botLevel int, password
 			t.password = hashRoomPassword(pw)
 		}
 	}
+	t.locks.apply(locks)
 	t.broadcastLobby()
 	h.log.Info("room options", "table", t.id, "turn", t.turnTime,
 		"targets", t.matchTargets, "botLevel", t.botLevel, "locked", t.password != "")
@@ -558,7 +643,7 @@ func (t *Table) allOthersReady() bool {
 	return true
 }
 
-func (h *Hub) createRoom(c *Client, level int, password string) {
+func (h *Hub) createRoom(c *Client, level int, password string, locks roomLockOptions) {
 	if level < 1 || level > 3 {
 		level = 2
 	}
@@ -579,20 +664,19 @@ func (h *Hub) createRoom(c *Client, level int, password string) {
 
 	t := newTable(h, newTableID(), h.TurnTime, h.BotDelay, h.RoundDelay, h.TrickDelay, level)
 	t.code = code
+	t.locks.apply(locks)
 	t.password = hashRoomPassword(strings.TrimSpace(password))
 	t.waiting = true
 	t.hostSeat = 0
-	t.assignSeat(0, &seat{
-		kind: KindHuman, client: c, conn: ConnOnline,
-		name: h.displayName(c.id), userID: c.id, avatar: h.avatarOf(c.id),
-	})
+	t.assignSeat(0, h.humanSeat(c))
 	c.attach(t, 0)
 
 	h.tables[t.id] = t
 	h.rooms[code] = t
 
 	c.sendJSON(frame{
-		T: "room", Table: t.id, RoomCode: code, Seat: 0, You: 0,
+		roomLocks: &t.locks,
+		T:         "room", Table: t.id, RoomCode: code, Seat: 0, You: 0,
 		Host: true, HostSeat: t.hostSeat, Seats: t.seatInfo(),
 	})
 	t.broadcastLobby()
@@ -631,16 +715,15 @@ func (h *Hub) joinRoom(c *Client, code, password string) {
 	}
 	h.removeLocked(c)
 
-	t.assignSeat(seatIdx, &seat{
-		kind: KindHuman, client: c, conn: ConnOnline,
-		name: h.displayName(c.id), userID: c.id, avatar: h.avatarOf(c.id),
-	})
+	human := h.humanSeat(c)
+	t.assignSeat(seatIdx, human)
 	c.attach(t, seatIdx)
 	h.log.Info("seat assigned", "table", t.id, "seat", seatIdx,
-		"user", c.id, "name", h.displayName(c.id))
+		"user", c.id, "name", human.name)
 
 	c.sendJSON(frame{
-		T: "room", Table: t.id, RoomCode: t.code, Seat: seatIdx, You: seatIdx,
+		roomLocks: &t.locks,
+		T:         "room", Table: t.id, RoomCode: t.code, Seat: seatIdx, You: seatIdx,
 		Host: seatIdx == t.hostSeat, HostSeat: t.hostSeat, Seats: t.seatInfo(),
 	})
 	t.broadcastLobby()

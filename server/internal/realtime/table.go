@@ -11,6 +11,12 @@ import (
 	"hokm/engine/proto"
 )
 
+type roomLocks struct {
+	ChatLocked  bool `json:"chat_locked"`
+	VoiceLocked bool `json:"voice_locked"`
+	LiveAudio   bool `json:"live_audio"`
+}
+
 // frame is every message the server sends. One shape keeps the client simple.
 type frame struct {
 	T     string `json:"t"`
@@ -47,6 +53,7 @@ type frame struct {
 	MatchTargetPoints int  `json:"matchTargetPoints,omitempty"`
 	BotLevel          int  `json:"botLevel,omitempty"`
 	Locked            bool `json:"locked"`
+	*roomLocks
 }
 
 type seatInfo struct {
@@ -73,6 +80,7 @@ type tcmd struct {
 	seat   int
 	text   string
 	ms     int
+	muted  bool
 }
 
 type seat struct {
@@ -112,6 +120,7 @@ type Table struct {
 
 	// Room state. A waiting room holds humans only; bots are added when the
 	// host starts it.
+	locks    roomLocks
 	code     string
 	password string // sha256 hex, empty means open
 	// matchTargets is the engine's matchTargetPoints, applied when the engine is
@@ -124,6 +133,7 @@ type Table struct {
 	graceDur time.Duration
 	grace    [4]*time.Timer
 	lastChat [4]time.Time
+	nextLive [4]time.Time
 
 	// turnDeadline is the moment the acting human is auto-played. Zero when a
 	// bot is thinking, since nobody needs a clock for that.
@@ -199,6 +209,7 @@ func (t *Table) broadcastLobby() {
 			MatchTargetPoints: t.matchTargets,
 			BotLevel:          t.botLevel,
 			Locked:            t.password != "",
+			roomLocks:         &t.locks,
 		})
 	}
 }
@@ -267,6 +278,10 @@ func (t *Table) run() {
 				t.onResume(c.client)
 			case "expire":
 				t.onGraceExpired(c.seat)
+			case "mute":
+				t.setMute(c.client, c.seat, c.muted)
+			case "live_audio":
+				t.onLiveAudio(c)
 			case "chat":
 				t.onChat(c)
 			case "voice":
@@ -514,16 +529,19 @@ func (t *Table) stopTimer() {
 // stateFrame is one seat's authoritative position.
 func (t *Table) stateFrame(seat int, events []proto.Event) frame {
 	f := frame{
-		T:     "state",
-		Rev:   t.rev,
-		Table: t.id,
-		You:   seat,
-		Seat:  seat,
-		Phase: t.game.Stage(),
-		View:  t.game.View(seat),
-		Evs:   events,
-		Seats: t.seatInfo(),
-		Over:  t.game.IsOver(),
+		T:         "state",
+		Host:      t.code != "" && seat == t.hostSeat,
+		HostSeat:  t.hostSeat,
+		roomLocks: &t.locks,
+		Rev:       t.rev,
+		Table:     t.id,
+		You:       seat,
+		Seat:      seat,
+		Phase:     t.game.Stage(),
+		View:      t.game.View(seat),
+		Evs:       events,
+		Seats:     t.seatInfo(),
+		Over:      t.game.IsOver(),
 	}
 	if !t.turnDeadline.IsZero() {
 		if left := time.Until(t.turnDeadline).Milliseconds(); left > 0 {
@@ -544,6 +562,10 @@ func (t *Table) sendState(c *Client, seat int) {
 // onChat relays a message to everyone at the table. It is deliberately small:
 // no history, one message per seat every 700ms, 120 characters.
 func (t *Table) onChat(c tcmd) {
+	if t.locks.ChatLocked {
+		c.client.sendJSON(frame{T: "error", Code: "chat_locked", Msg: "گفتگوی متنی در این اتاق بسته است"})
+		return
+	}
 	seat := t.seatOf(c.client)
 	if seat < 0 {
 		return
@@ -577,9 +599,41 @@ func (t *Table) onChat(c tcmd) {
 	}
 }
 
+func (t *Table) onLiveAudio(c tcmd) {
+	seat := t.seatOf(c.client)
+	if seat < 0 || c.client.currentTable() != t || t.game.IsOver() {
+		return
+	}
+	sender := t.seats[seat]
+	if sender.kind != KindHuman || sender.conn != ConnOnline || sender.muted {
+		return
+	}
+	now := time.Now()
+	next := t.nextLive[seat]
+	const interval = 100 * time.Millisecond
+	const burst = 3
+	if now.Add((burst - 1) * interval).Before(next) {
+		return
+	}
+	if now.After(next) {
+		next = now
+	}
+	t.nextLive[seat] = next.Add(interval)
+	msg := map[string]any{"t": "live_audio", "seat": seat, "text": c.text}
+	for i, s := range t.seats {
+		if i != seat && s != nil && s.kind == KindHuman && s.conn == ConnOnline && s.client != nil && s.client.currentTable() == t {
+			s.client.sendJSON(msg)
+		}
+	}
+}
+
 // onVoice relays a recorded clip's reference. The audio itself goes through the
 // HTTP upload; the table only carries who spoke and how long.
 func (t *Table) onVoice(c tcmd) {
+	if t.locks.VoiceLocked {
+		c.client.sendJSON(frame{T: "error", Code: "voice_locked", Msg: "پیام صوتی در این اتاق بسته است"})
+		return
+	}
 	seat := t.seatOf(c.client)
 	if seat < 0 {
 		return
@@ -588,7 +642,7 @@ func (t *Table) onVoice(c tcmd) {
 		c.client.sendJSON(frame{T: "error", Code: "muted", Msg: "میزبان صدای تو را بسته است"})
 		return
 	}
-	if !validVoiceID(c.text) {
+	if c.ms < 0 || c.ms > 30000 || !validVoiceID(c.text) {
 		return
 	}
 	if time.Since(t.lastChat[seat]) < 400*time.Millisecond {

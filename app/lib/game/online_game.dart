@@ -61,6 +61,10 @@ class OnlineGame extends GameController {
   int roomTargets = 7;
   int roomBotLevel = 2;
   bool roomLocked = false;
+  bool chatLocked = false;
+  bool voiceLocked = false;
+  bool liveAudio = false;
+  void Function(int, String)? onLiveAudio;
   bool _disposed = false;
   String? _roomCode;
   bool _isHost = false;
@@ -88,6 +92,9 @@ class OnlineGame extends GameController {
     roomTargets = (map['matchTargetPoints'] as num?)?.toInt() ?? roomTargets;
     roomBotLevel = (map['botLevel'] as num?)?.toInt() ?? roomBotLevel;
     roomLocked = map['locked'] as bool? ?? roomLocked;
+    chatLocked = map['chat_locked'] as bool? ?? chatLocked;
+    voiceLocked = map['voice_locked'] as bool? ?? voiceLocked;
+    liveAudio = map['live_audio'] as bool? ?? liveAudio;
   }
 
   /// Sends the chosen avatar; the server validates it against its own set.
@@ -101,26 +108,40 @@ class OnlineGame extends GameController {
     int? turnSeconds,
     int? targets,
     int? botLevel,
+    bool? chatLocked,
+    bool? voiceLocked,
+    bool? liveAudio,
     String? password,
     bool clearPassword = false,
   }) async {
     _send({
       't': 'options',
-      'turnSeconds': turnSeconds ?? roomTurnSeconds,
-      'matchTargetPoints': targets ?? roomTargets,
-      'botLevel': botLevel ?? roomBotLevel,
-      if (password != null) 'password': password,
+      'turnSeconds': ?turnSeconds,
+      'matchTargetPoints': ?targets,
+      'botLevel': ?botLevel,
+      'chat_locked': ?chatLocked,
+      'voice_locked': ?voiceLocked,
+      'live_audio': ?liveAudio,
+      'password': ?password,
       if (clearPassword) 'clearPassword': true,
     });
   }
 
+  void sendLiveAudio(String chunk) {
+    if (!_disposed && liveAudio && _phase == OnlinePhase.playing) {
+      _send({'t': 'live_audio', 'text': chunk});
+    }
+  }
+
   /// Announces a recorded clip; the audio itself went up over HTTP.
   Future<void> sendVoice(String clipId, int ms) async {
+    if (voiceLocked) return;
     _send({'t': 'voice', 'text': clipId, 'ms': ms});
   }
 
   /// Sends a table message. The server relays it to every seat at the table.
   Future<void> sendChat(String text) async {
+    if (chatLocked) return;
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
     _send({'t': 'chat', 'text': trimmed});
@@ -247,35 +268,28 @@ class OnlineGame extends GameController {
       throw StateError('handshake failed (${res.statusCode})');
     }
     final body = jsonDecode(res.body) as Map;
-    // A guest session is a real account: keep its token so the profile, chat
-    // and voice calls after this point are authenticated too.
-    final access = body['accessToken'] as String?;
-    if (access != null && Session.instance.token == null) {
-      await Session.instance.save(
-        accessToken: access,
-        id: body['userId'] as String? ?? '',
-        name: body['displayName'] as String? ?? 'بازیکن',
-        code: body['friendCode'] as String? ?? '',
-        guest: body['isGuest'] as bool? ?? true,
-        avatarToken: body['avatar'] as String?,
-      );
+    if (Session.instance.token == token && body['accessToken'] != null) {
+      await _saveProfile(body);
     }
     return '${body['url']}?ticket=${body['ticket']}';
   }
 
   /// Older servers: guest login, then a ticket.
   Future<String> _legacyTicket() async {
-    final guest = await http
-        .post(
-          Uri.parse('$baseUrl/v1/auth/guest'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({'deviceId': await deviceId()}),
-        )
-        .timeout(const Duration(seconds: 6));
-    if (guest.statusCode != 200) {
-      throw StateError('guest login failed (${guest.statusCode})');
+    if (Session.instance.token == null) {
+      final guest = await http
+          .post(
+            Uri.parse('$baseUrl/v1/auth/guest'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'deviceId': await deviceId()}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (guest.statusCode != 200) {
+        throw StateError('guest login failed (${guest.statusCode})');
+      }
+      await _saveProfile(jsonDecode(guest.body) as Map);
     }
-    final token = (jsonDecode(guest.body) as Map)['accessToken'] as String;
+    final token = Session.instance.token;
 
     final res = await http
         .post(
@@ -287,21 +301,17 @@ class OnlineGame extends GameController {
       throw StateError('ticket request failed (${res.statusCode})');
     }
     final body = jsonDecode(res.body) as Map;
-    // A guest session is a real account: keep its token so the profile, chat
-    // and voice calls after this point are authenticated too.
-    final access = body['accessToken'] as String?;
-    if (access != null && Session.instance.token == null) {
-      await Session.instance.save(
-        accessToken: access,
+    return '${body['url']}?ticket=${body['ticket']}';
+  }
+
+  Future<void> _saveProfile(Map body) => Session.instance.save(
+        accessToken: body['accessToken'] as String,
         id: body['userId'] as String? ?? '',
         name: body['displayName'] as String? ?? 'بازیکن',
         code: body['friendCode'] as String? ?? '',
         guest: body['isGuest'] as bool? ?? true,
         avatarToken: body['avatar'] as String?,
       );
-    }
-    return '${body['url']}?ticket=${body['ticket']}';
-  }
 
   void _onData(dynamic raw) {
     if (raw is! String) return;
@@ -309,9 +319,15 @@ class OnlineGame extends GameController {
     if (map['t'] == 'state') _recovered = true;
 
     switch (map['t']) {
+      case 'renamed':
+        final name = map['msg'] as String?;
+        if (name != null && name.isNotEmpty) {
+          unawaited(Session.instance.rename(name));
+        }
       case 'queued':
         _phase = OnlinePhase.queued;
       case 'room':
+        _readRoomOptions(map);
         _roomCode = map['roomCode'] as String?;
         _isHost = map['host'] as bool? ?? false;
         _hostSeat = (map['hostSeat'] as num?)?.toInt() ?? 0;
@@ -327,11 +343,13 @@ class OnlineGame extends GameController {
         _isHost = map['host'] as bool? ?? _isHost;
         _phase = OnlinePhase.lobby;
       case 'table':
+        _readRoomOptions(map);
         _tableId = map['table'] as String?;
         _you = (map['seat'] as num?)?.toInt() ?? 0;
         _readSeats(map['seats']);
         _phase = OnlinePhase.playing;
       case 'state':
+        _readRoomOptions(map);
         _readSeats(map['seats']);
         final rawView = map['view'];
         if (rawView is Map) {
@@ -359,6 +377,11 @@ class OnlineGame extends GameController {
           text: map['text'] as String? ?? '',
         ));
         if (_chat.length > 60) _chat.removeAt(0);
+      case 'live_audio':
+        if (liveAudio && _phase == OnlinePhase.playing && !_disposed) {
+          onLiveAudio?.call(map['seat'] as int, map['text'] as String);
+        }
+        return;
       case 'voice':
         _chat.add(ChatLine(
           seat: (map['seat'] as num?)?.toInt() ?? 0,
@@ -403,6 +426,7 @@ class OnlineGame extends GameController {
   /// grace period and hands it back to the same account.
   void _onDone() {
     if (_disposed || _phase == OnlinePhase.ended) return;
+    liveAudio = false;
     if (_retries >= 4) {
       _fail('اتصال قطع شد');
       return;
@@ -423,6 +447,7 @@ class OnlineGame extends GameController {
 
   /// Joins the public queue; bots fill in after a short wait.
   Future<void> quickMatch() async {
+    liveAudio = chatLocked = voiceLocked = false;
     _error = null;
     _phase = OnlinePhase.queued;
     _send({'t': 'queue', 'level': level});
@@ -430,13 +455,29 @@ class OnlineGame extends GameController {
   }
 
   /// Opens a private room and returns its code through [roomCode].
-  Future<void> createRoom({String password = ''}) async {
+  Future<void> createRoom({
+    String password = '',
+    bool chatLocked = false,
+    bool voiceLocked = false,
+    bool liveAudio = false,
+  }) async {
     await leaveRoom();
     _error = null;
-    _send({'t': 'create', 'level': level, 'password': password.trim()});
+    this.chatLocked = chatLocked;
+    this.voiceLocked = voiceLocked;
+    this.liveAudio = liveAudio;
+    _send({
+      't': 'create',
+      'level': level,
+      'password': password.trim(),
+      'chat_locked': chatLocked,
+      'voice_locked': voiceLocked,
+      'live_audio': liveAudio,
+    });
   }
 
   Future<void> joinRoom(String code, {String password = ''}) async {
+    liveAudio = chatLocked = voiceLocked = false;
     _error = null;
     _send({
       't': 'join',
@@ -459,6 +500,7 @@ class OnlineGame extends GameController {
 
   /// Leaves the current table. The server frees the seat on the next frame.
   Future<void> leaveRoom() async {
+    liveAudio = false;
     _send({'t': 'leave'});
     _seats.clear();
     _phase = OnlinePhase.idle;

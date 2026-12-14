@@ -148,10 +148,7 @@ class _OnlineScreenState extends State<OnlineScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: TextButton.icon(
-                onPressed: () async {
-                  await _game.leaveRoom();
-                  await _game.createRoom();
-                },
+                onPressed: _createRoom,
                 icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
                 label: const Text('اتاق تازه', style: TextStyle(fontSize: 12)),
               ),
@@ -265,7 +262,6 @@ class _OnlineScreenState extends State<OnlineScreen> {
     if (picked != null) await _game.setAvatar(picked);
   }
 
-  /// The four table options the host tunes before starting.
   Widget _roomOptions(BuildContext context) {
     final isHost = _game.isHost;
     final level = switch (_game.roomBotLevel) {
@@ -527,10 +523,56 @@ class _OnlineScreenState extends State<OnlineScreen> {
     );
   }
 
-  /// Creating a room is one tap: the password is a room option the host sets
-  /// afterwards, not a question asked before the room exists.
   Future<void> _createRoom() async {
-    await _game.createRoom();
+    var chatLocked = false;
+    var voiceLocked = false;
+    var liveAudio = false;
+    final create = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          backgroundColor: const Color(0xFF2A0509),
+          title: const Text('ساخت اتاق با دوستان'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                title: const Text('قفل گفتگوی متنی'),
+                value: chatLocked,
+                onChanged: (value) => update(() => chatLocked = value),
+              ),
+              SwitchListTile(
+                title: const Text('قفل پیام صوتی'),
+                value: voiceLocked,
+                onChanged: (value) => update(() => voiceLocked = value),
+              ),
+              SwitchListTile(
+                title: const Text('صدای زنده'),
+                value: liveAudio,
+                onChanged: (value) => update(() => liveAudio = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('انصراف'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('ساخت اتاق'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (create != true || !mounted) return;
+    await _game.createRoom(
+      chatLocked: chatLocked,
+      voiceLocked: voiceLocked,
+      liveAudio: liveAudio,
+    );
   }
 
   Future<void> _joinWithCode(BuildContext context) async {
@@ -578,6 +620,14 @@ class _OnlineScreenState extends State<OnlineScreen> {
   }
 
   Widget _lobby(BuildContext context) {
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(hasScrollBody: false, child: _lobbyContent(context)),
+      ],
+    );
+  }
+
+  Widget _lobbyContent(BuildContext context) {
     final code = _game.roomCode ?? '—';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -681,6 +731,43 @@ class _OnlineScreenState extends State<OnlineScreen> {
           ],
           const SizedBox(height: 16),
           _roomOptions(context),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: _OptionCard(
+                  icon: _game.voiceLocked ? Icons.mic_off_outlined : Icons.mic_none,
+                  label: 'پیام صوتی',
+                  value: _game.voiceLocked ? 'غیرفعال' : 'فعال',
+                  enabled: _game.isHost,
+                  onTap: () => _game.setOptions(voiceLocked: !_game.voiceLocked),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _OptionCard(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'گفتگوی متنی',
+                  value: _game.chatLocked ? 'غیرفعال' : 'فعال',
+                  enabled: _game.isHost,
+                  onTap: () => _game.setOptions(chatLocked: !_game.chatLocked),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _OptionCard(
+                  icon: Icons.graphic_eq_rounded,
+                  label: 'صدای زنده',
+                  value: _game.liveAudio ? 'فعال' : 'غیرفعال',
+                  enabled: _game.isHost,
+                  onTap: () => _game.setOptions(liveAudio: !_game.liveAudio),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Spacer(),
+            ],
+          ),
+          const SizedBox(height: 12),
           const Spacer(),
           if (_game.isHost) ...[
             SizedBox(

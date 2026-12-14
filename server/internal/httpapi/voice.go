@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"hokm/server/internal/httpx"
+	"hokm/server/internal/store"
 )
 
 const (
@@ -19,7 +20,11 @@ const (
 
 // voiceUpload stores one short clip. The table only ever relays its id, so the
 // websocket stays small and a clip can be fetched once by everyone.
-func (d Deps) voiceUpload(w http.ResponseWriter, r *http.Request) {
+func (d Deps) voiceUpload(w http.ResponseWriter, r *http.Request, user *store.User) {
+	if d.Hub == nil || !d.Hub.CanUploadVoice(user.ID) {
+		httpx.Error(w, r, http.StatusForbidden, "voice_locked", "پیام صوتی در این اتاق مجاز نیست")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxVoiceBytes+(64<<10))
 	if err := r.ParseMultipartForm(maxVoiceBytes + (64 << 10)); err != nil {
 		httpx.Error(w, r, http.StatusBadRequest, "bad_upload", "فایل خوانده نشد")

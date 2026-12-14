@@ -83,7 +83,7 @@ func New(d Deps) http.Handler {
 	r.Get("/readyz", readiness(d.DB))
 	r.Get("/v1/games", games)
 	r.Get("/v1/store/card-themes", cardThemesHandler)
-	r.Post("/v1/voice", d.voiceUpload)
+	r.Post("/v1/voice", d.requireUser(d.voiceUpload))
 	r.Post("/v1/avatar", d.avatarUpload)
 	r.Get("/v1/avatar/{id}", d.avatarGet)
 	r.Get("/v1/voice/{id}", d.voiceGet)

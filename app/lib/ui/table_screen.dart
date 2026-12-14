@@ -15,6 +15,7 @@ import 'avatars.dart';
 import 'app_theme.dart';
 import 'play_effects.dart';
 import 'widgets/hakem_lot_overlay.dart';
+import 'widgets/live_mic.dart';
 import 'widgets/playing_card.dart';
 import 'widgets/table_chrome.dart';
 
@@ -112,6 +113,11 @@ class _TableScreenState extends State<TableScreen> {
                   if (mounted) _announceChat(_game as OnlineGame);
                 });
               }
+              final online = _game is OnlineGame ? _game as OnlineGame : null;
+              final openChat = online != null &&
+                      (!online.chatLocked || !online.voiceLocked)
+                  ? () => _showChat(context, online)
+                  : null;
               final lot = view.hakemLot;
               final lotKey = lot == null
                   ? null
@@ -130,9 +136,7 @@ class _TableScreenState extends State<TableScreen> {
                         view: view,
                         onExit: () => Navigator.of(context).maybePop(),
                         onRestart: () => _game.newMatch(),
-                        chat: _game is OnlineGame
-                            ? () => _showChat(context, _game as OnlineGame)
-                            : null,
+                        chat: openChat,
                       ),
                       Expanded(
                         child: Stack(
@@ -185,15 +189,23 @@ class _TableScreenState extends State<TableScreen> {
                                   ),
                                 ),
                               ),
+                            if (online != null &&
+                                online.liveAudio &&
+                                online.phase == OnlinePhase.playing &&
+                                !view.over)
+                              Positioned(
+                                left: 10,
+                                bottom: 10,
+                                child: LiveMic(key: ObjectKey(online), game: online),
+                              ),
                             // The chat lives on the felt too, so it cannot be
                             // squeezed out of a crowded header.
-                            if (_game is OnlineGame)
+                            if (openChat != null)
                               Positioned(
                                 right: 10,
                                 bottom: 10,
                                 child: TextButton.icon(
-                                  onPressed: () => _showChat(
-                                      context, _game as OnlineGame),
+                                  onPressed: openChat,
                                   icon: const Icon(
                                     Icons.chat_bubble_outline_rounded,
                                     size: 18,
@@ -553,6 +565,7 @@ class _Table extends StatelessWidget {
           const SizedBox(height: 8),
           Expanded(
             child: Row(
+              textDirection: TextDirection.ltr,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
@@ -1115,7 +1128,7 @@ class _ChatSheetState extends State<_ChatSheet> {
   }
 
   Future<void> _startVoice() async {
-    if (_voice.recording) return;
+    if (widget.game.voiceLocked || _voice.recording) return;
     final started = await _voice.start();
     if (!mounted) return;
     if (!started) {
@@ -1139,6 +1152,10 @@ class _ChatSheetState extends State<_ChatSheet> {
   /// Release: upload and send. A tap that lasted under 0.4s sends nothing.
   Future<void> _finishVoice() async {
     if (!_voice.recording) return;
+    if (widget.game.voiceLocked) {
+      await _cancelVoice();
+      return;
+    }
     setState(() => _busy = true);
     final clip = await _voice.stopAndUpload();
     if (!mounted) return;
@@ -1177,6 +1194,7 @@ class _ChatSheetState extends State<_ChatSheet> {
             animation: widget.game,
             builder: (context, _) {
               final lines = widget.game.chat;
+              final canType = !widget.game.chatLocked && !_voice.recording;
               return Column(
                 children: [
                   const Padding(
@@ -1268,22 +1286,24 @@ class _ChatSheetState extends State<_ChatSheet> {
                             controller: _input,
                             maxLength: 120,
                             style: const TextStyle(color: Colors.white, fontSize: 13),
-                            decoration: const InputDecoration(
-                              hintText: 'پیام…',
+                            decoration: InputDecoration(
+                              hintText: widget.game.chatLocked
+                                  ? 'گفتگوی متنی قفل است'
+                                  : 'پیام…',
                               counterText: '',
                               isDense: true,
                             ),
                             onSubmitted: (_) => _send(),
-                            enabled: !_voice.recording,
+                            enabled: canType,
                           ),
                         ),
                         // Pointer events, not long-press: a mouse release on the
                         // web cancels a long-press gesture, which is why a hold
                         // there did nothing.
                         Listener(
-                          onPointerDown: (_) {
-                            if (!_busy) unawaited(_startVoice());
-                          },
+                          onPointerDown: widget.game.voiceLocked || _busy
+                              ? null
+                              : (_) => unawaited(_startVoice()),
                           onPointerUp: (_) => unawaited(_finishVoice()),
                           onPointerCancel: (_) => unawaited(_cancelVoice()),
                           child: Padding(
@@ -1297,13 +1317,17 @@ class _ChatSheetState extends State<_ChatSheet> {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   )
-                                : const Icon(Icons.mic_rounded,
-                                    size: 24, color: gold),
+                                : widget.game.voiceLocked
+                                    ? const Icon(Icons.mic_off_rounded,
+                                        size: 24, color: Colors.white38)
+                                    : const Icon(Icons.mic_rounded,
+                                        size: 24, color: gold),
                           ),
                         ),
                         IconButton(
-                          onPressed: _send,
-                          icon: const Icon(Icons.send_rounded, color: gold),
+                          onPressed: canType ? _send : null,
+                          color: gold,
+                          icon: const Icon(Icons.send_rounded),
                         ),
                       ],
                     ),

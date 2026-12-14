@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hokm_app/engine/table_view.dart';
 import 'package:hokm_app/game/game_controller.dart';
+import 'package:hokm_app/game/online_game.dart';
 import 'package:hokm_app/ui/play_effects.dart';
 import 'package:hokm_app/ui/table_screen.dart';
 import 'package:hokm_app/ui/widgets/playing_card.dart';
@@ -81,7 +82,51 @@ bool _renders(WidgetTester tester, String code) {
   );
 }
 
+class _OnlineTable extends OnlineGame {
+  @override
+  final TableView view = _view(trick: const []);
+
+  @override
+  OnlinePhase get phase => OnlinePhase.playing;
+}
+
 void main() {
+  testWidgets('live mic is opt-in and independent of clips and chat', (tester) async {
+    final game = _OnlineTable();
+    addTearDown(game.dispose);
+    await tester.pumpWidget(MaterialApp(home: TableScreen(controller: game)));
+    expect(game.onLiveAudio, isNull);
+    await game.createRoom(chatLocked: true, voiceLocked: true, liveAudio: true);
+    await tester.pump();
+    expect(find.text('نگه دار و حرف بزن'), findsOneWidget);
+    expect(game.onLiveAudio, isNotNull);
+    expect(find.text('گفتگو'), findsNothing);
+    await game.leaveRoom();
+    await tester.pump();
+    expect(game.onLiveAudio, isNull);
+  });
+
+  for (final chat in [false, true]) {
+    for (final voice in [false, true]) {
+      testWidgets('room locks: text=$chat, voice=$voice', (tester) async {
+        final game = _OnlineTable();
+        addTearDown(game.dispose);
+        await game.createRoom(chatLocked: chat, voiceLocked: voice);
+        await tester.pumpWidget(MaterialApp(home: TableScreen(controller: game)));
+        if (chat && voice) {
+          expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsNothing);
+          return;
+        }
+        await tester.tap(find.text('گفتگو'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(find.byType(TextField)).enabled, !chat);
+        final send = find.widgetWithIcon(IconButton, Icons.send_rounded);
+        expect(tester.widget<IconButton>(send).onPressed != null, !chat);
+        expect(find.byIcon(Icons.mic_rounded), voice ? findsNothing : findsOneWidget);
+      });
+    }
+  }
+
   _botTakeoverMain();
   _namesMain();
   _shoutMain();
@@ -209,6 +254,37 @@ Future<void> _namedTable(WidgetTester tester, _Named game) async {
 }
 
 void _namesMain() {
+  testWidgets('RTL names follow played cards from every seat', (tester) async {
+    const cards = ['C9', 'C7', 'C5', 'S2'];
+    for (var you = 0; you < 4; you++) {
+      final game = _Named(TableView.fromJson({
+        ..._viewJson(trick: [
+          for (var seat = 0; seat < 4; seat++)
+            {'seat': seat, 'card': cards[seat]},
+        ]),
+        'turn': you,
+        'you': you,
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: TableScreen(controller: game),
+        ),
+      ));
+      Offset card(int seat) => tester.getCenter(find.byWidgetPredicate(
+          (widget) => widget is AnimatedTrickCard && widget.code == cards[seat]));
+      Offset name(int seat) =>
+          tester.getCenter(find.text(game.seatInfo(seat)!.name));
+      final left = (you + 1) % 4;
+      final partner = (you + 2) % 4;
+      final right = (you + 3) % 4;
+      expect(name(left).dx, lessThan(card(left).dx));
+      expect(name(right).dx, greaterThan(card(right).dx));
+      expect(name(partner).dy, lessThan(card(partner).dy));
+      expect(card(you).dy, greaterThan(card(left).dy));
+    }
+  });
+
   testWidgets('seats are named, not labelled by role', (tester) async {
     await _namedTable(tester, _Named(_view(trick: const [])));
 

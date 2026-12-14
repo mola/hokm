@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"sync"
@@ -70,6 +71,7 @@ func (c *Client) readLoop(ctx context.Context) {
 		}
 
 		var in struct {
+			roomLockOptions
 			T             string          `json:"t"`
 			Level         int             `json:"level"`
 			Code          string          `json:"code"`
@@ -101,7 +103,7 @@ func (c *Client) readLoop(ctx context.Context) {
 			c.hub.dequeue(c)
 			c.sendJSON(frame{T: "queue_left"})
 		case "create":
-			c.hub.createRoom(c, in.Level, in.Password)
+			c.hub.createRoom(c, in.Level, in.Password, in.roomLockOptions)
 		case "join":
 			c.hub.joinRoom(c, in.Code, in.Password)
 		case "start":
@@ -116,16 +118,18 @@ func (c *Client) readLoop(ctx context.Context) {
 			c.hub.shuffleSeats(c)
 		case "mute":
 			c.hub.setMute(c, in.Seat, in.Muted)
-		case "voice":
-			t := c.currentTable()
-			if t == nil {
-				c.sendJSON(frame{T: "error", Code: "no_table", Msg: "join a table first"})
+		case "live_audio":
+			const chunkBytes = 16000 * 2 / 10
+			if len(in.Text) != base64.StdEncoding.EncodedLen(chunkBytes) {
 				continue
 			}
-			if in.Ms < 0 || in.Ms > 30000 {
+			pcm, err := base64.StdEncoding.Strict().DecodeString(in.Text)
+			if err != nil || len(pcm) != chunkBytes {
 				continue
 			}
-			t.push(tcmd{kind: "voice", client: c, text: in.Text, ms: in.Ms})
+			c.hub.relay(tcmd{kind: in.T, client: c, text: in.Text})
+		case "chat", "voice":
+			c.hub.relay(tcmd{kind: in.T, client: c, text: in.Text, ms: in.Ms})
 		case "avatar":
 			c.hub.setAvatar(c, in.Avatar)
 		case "options":
@@ -139,14 +143,7 @@ func (c *Client) readLoop(ctx context.Context) {
 				empty := ""
 				pw = &empty
 			}
-			c.hub.setOptions(c, in.TurnSeconds, in.Targets, in.BotLevel, pw)
-		case "chat":
-			t := c.currentTable()
-			if t == nil {
-				c.sendJSON(frame{T: "error", Code: "no_table", Msg: "join a table first"})
-				continue
-			}
-			t.push(tcmd{kind: "chat", client: c, text: in.Text})
+			c.hub.setOptions(c, in.TurnSeconds, in.Targets, in.BotLevel, pw, in.roomLockOptions)
 		case "move":
 			var m proto.Move
 			if err := json.Unmarshal(in.Move, &m); err != nil {

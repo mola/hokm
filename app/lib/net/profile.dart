@@ -73,7 +73,8 @@ class Profile {
         return 'نشست منقضی شده؛ دوباره وارد شو';
       }
       if (res.statusCode == 200) {
-        await Session.instance.rename(trimmed);
+        final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map;
+        await Session.instance.rename(body['displayName'] as String);
         return null;
       }
       return switch (res.statusCode) {
